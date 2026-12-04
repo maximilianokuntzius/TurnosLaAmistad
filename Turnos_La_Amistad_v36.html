@@ -62,6 +62,8 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .day{min-height:64px;border-radius:8px;border:1px solid var(--line);background:var(--surface);padding:4px;display:flex;flex-direction:column;gap:2px;align-items:stretch;text-align:left}
 .day.out{opacity:.35;pointer-events:none}
 .day.sel{outline:2px solid var(--ink);outline-offset:-1px}
+.day.locked-day{background:#f1f5f9;border-color:#64748b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .day.locked-day{background:#272936;border-color:#94a3b8}}
 .day.lowh{border-color:var(--amber-line)}
 .day.feriado-day{border-color:#eab308; background:#fefce8;}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .day.feriado-day{background:#2e2609; border-color:#ca8a04;}}
@@ -464,7 +466,7 @@ function initFirebase() {
           S = { ...S, ...cloudData };
           S.feriados = S.feriados || {};
           S.notas = S.notas || {};
-      S.notas = S.notas || {};
+          S.locked = S.locked || {};
           S.ov = S.ov || {};
           S.rot = S.rot || {};
           S.reglas = S.reglas || [];
@@ -532,7 +534,7 @@ week:[
   {M:true, T:false, hM:['09:00','14:00'], hT:['13:30','21:30'], nM:4, nT:0} // D
 ],
 ov:{},
-feriados:{}, notas:{}};
+feriados:{}, notas:{}, locked:{}};
 
 let view='cal';
 const today=new Date();
@@ -934,14 +936,161 @@ function reglasFallidas(){
   return out;
 }
 
-/* Optimización asíncrona de rotación de cajas */
-async function rotarCajas(){
-  pushUndo();
+/* Modal para elegir alcance de rotación: mes, semana o rango de fechas */
+function openRotarModal(){
   const days=monthDays();
+  const weeks=[];
+  days.forEach(d=>{if(!weeks.length||dow(d)===0)weeks.push([]);weeks[weeks.length-1].push(d)});
+
+  const selD=selKey?fromKey(selKey):null;
+  const validSel=selD&&!isNaN(selD)&&selD.getMonth()===M&&selD.getFullYear()===Y;
+  const defDate=validSel?key(selD):key(days[0]);
+  let defWeekIdx=weeks.findIndex(wk=>wk.some(d=>key(d)===defDate));
+  if(defWeekIdx<0)defWeekIdx=0;
+
+  const s=sheet(`
+    <h3>Rotar cajas</h3>
+    <p style="margin:0; font-size:13.5px; color:var(--muted);">Elegí qué período querés rotar. Los días bloqueados (🔒) no se modificarán.</p>
+    <div style="display:flex; gap:6px; flex-wrap:wrap;" id="rot-mode-tabs">
+      <button type="button" class="tab" data-rmode="mes" aria-selected="true">Todo el mes</button>
+      <button type="button" class="tab" data-rmode="sem" aria-selected="false">Por semana</button>
+      <button type="button" class="tab" data-rmode="fec" aria-selected="false">Por fecha</button>
+    </div>
+
+    <div id="rot-opt-mes" style="background:var(--bg); padding:10px 12px; border-radius:10px; border:1px solid var(--line); font-size:13.5px;">
+      Mes completo: <b style="text-transform:capitalize;">${MESES[M]} ${Y}</b>
+    </div>
+
+    <div id="rot-opt-sem" style="display:none;">
+      <label>Elegí la semana de ${MESES[M]}
+        <select id="rot-week-sel" style="margin-top:4px;">
+          ${weeks.map((wk,idx)=>{
+            const d0=wk[0],d1=wk[wk.length-1];
+            const lockedInWk=wk.filter(d=>isDayLocked(key(d))).length;
+            const lockNote=lockedInWk?` · 🔒 ${lockedInWk} bloq.`:'';
+            return `<option value="${idx}"${idx===defWeekIdx?' selected':''}>Semana ${idx+1}: ${DOWS[dow(d0)]} ${d0.getDate()} al ${DOWS[dow(d1)]} ${d1.getDate()}${lockNote}</option>`;
+          }).join('')}
+        </select>
+      </label>
+    </div>
+
+    <div id="rot-opt-fec" style="display:none;">
+      <div class="grid2">
+        <label>Desde<input type="date" id="rot-d1" value="${defDate}"></label>
+        <label>Hasta<input type="date" id="rot-d2" value="${defDate}"></label>
+      </div>
+      <div style="font-size:12px; color:var(--muted); margin-top:6px;">Para rotar un solo día, dejá la misma fecha en Desde y Hasta.</div>
+    </div>
+
+    <div id="rot-summary" style="font-size:13px; color:var(--muted); font-weight:600;"></div>
+
+    <div class="grid2" style="margin-top:4px;">
+      <button class="btn primary" id="rot-go">🔄 Rotar cajas</button>
+      <button class="btn" id="rot-cancel">Cancelar</button>
+    </div>
+  `);
+
+  let mode='mes';
+  let d2Touched=false;
+  const optMes=s.querySelector('#rot-opt-mes');
+  const optSem=s.querySelector('#rot-opt-sem');
+  const optFec=s.querySelector('#rot-opt-fec');
+  const weekSel=s.querySelector('#rot-week-sel');
+  const d1Inp=s.querySelector('#rot-d1');
+  const d2Inp=s.querySelector('#rot-d2');
+  const sumEl=s.querySelector('#rot-summary');
+  const goBtn=s.querySelector('#rot-go');
+
+  const getTargetDays=()=>{
+    if(mode==='mes')return days;
+    if(mode==='sem')return weeks[+weekSel.value]||[];
+    const d1=fromKey(d1Inp.value),d2=fromKey(d2Inp.value);
+    if(isNaN(d1)||isNaN(d2)||d1>d2)return{err:'Seleccioná un rango de fechas válido.'};
+    const diff=Math.round((d2-d1)/86400000);
+    if(diff>61)return{err:'Máximo 62 días por rotación.'};
+    const out=[];
+    for(let cur=new Date(d1);cur<=d2;cur.setDate(cur.getDate()+1))out.push(new Date(cur));
+    return out;
+  };
+
+  const updateSummary=()=>{
+    const res=getTargetDays();
+    if(res&&res.err){
+      sumEl.style.color='var(--danger)';
+      sumEl.textContent=res.err;
+      goBtn.disabled=true;
+      return;
+    }
+    const total=res.length;
+    const locked=res.filter(d=>isDayLocked(key(d))).length;
+    const active=total-locked;
+    if(active===0){
+      sumEl.style.color='var(--danger)';
+      sumEl.textContent=`⚠️ Todos los días seleccionados (${total}) están bloqueados.`;
+      goBtn.disabled=true;
+    }else{
+      sumEl.style.color='var(--muted)';
+      sumEl.textContent=`Se rotarán ${active} día${active>1?'s':''}${locked?` (${locked} bloqueado${locked>1?'s':''} no se modificará${locked>1?'n':''})`:''}.`;
+      goBtn.disabled=false;
+    }
+  };
+
+  s.querySelectorAll('[data-rmode]').forEach(b=>b.onclick=()=>{
+    mode=b.dataset.rmode;
+    s.querySelectorAll('[data-rmode]').forEach(x=>x.setAttribute('aria-selected',x.dataset.rmode===mode));
+    optMes.style.display=mode==='mes'?'block':'none';
+    optSem.style.display=mode==='sem'?'block':'none';
+    optFec.style.display=mode==='fec'?'block':'none';
+    updateSummary();
+  });
+
+  weekSel.onchange=updateSummary;
+  d1Inp.onchange=()=>{
+    if(!d2Touched||d2Inp.value<d1Inp.value)d2Inp.value=d1Inp.value;
+    updateSummary();
+  };
+  d2Inp.onchange=()=>{d2Touched=true;updateSummary()};
+  s.querySelector('#rot-cancel').onclick=close;
+  goBtn.onclick=()=>{
+    const res=getTargetDays();
+    if(!Array.isArray(res)||!res.length)return;
+    rotarCajas(res);
+  };
+  updateSummary();
+}
+
+/* Optimización asíncrona de rotación de cajas */
+async function rotarCajas(customDays){
+  const days=(Array.isArray(customDays)&&customDays.length?customDays:monthDays()).slice().sort((a,b)=>a-b);
+  const activeDays=days.filter(d=>!isDayLocked(key(d)));
+  const lockedCount=days.length-activeDays.length;
+  if(!activeDays.length){
+    toast('Todos los días seleccionados están bloqueados 🔒');
+    return;
+  }
+
+  pushUndo();
   S.rot=S.rot||{};
-  days.forEach(d=>delete S.rot[key(d)]);
+  const activeKeys=new Set(activeDays.map(d=>key(d)));
+  activeKeys.forEach(k=>delete S.rot[k]);
+
+  const firstTarget=activeDays[0];
+  const lastTarget=activeDays[activeDays.length-1];
+  const refStart=new Date(firstTarget.getFullYear(),firstTarget.getMonth(),1,12,0,0);
+  const seedBase=new Date(refStart);seedBase.setDate(seedBase.getDate()-1);
+
   const last={},uso={};
-  plan(new Date(Y,M,0, 12,0,0)).rows.forEach(r=>{if(r.st==='W'&&r.caja)last[r.p.id]=[+r.caja]});
+  plan(seedBase).rows.forEach(r=>{if(r.st==='W'&&r.caja)last[r.p.id]=[+r.caja]});
+  const addHist=rows=>{
+    rows.forEach(r=>{
+      if(r.st==='W'&&r.caja){
+        const c=+r.caja;
+        last[r.p.id]=[c,...(last[r.p.id]||[])].slice(0,3);
+        uso[r.p.id]=uso[r.p.id]||{};
+        uso[r.p.id][c]=(uso[r.p.id][c]||0)+1;
+      }
+    });
+  };
   const todas=Array.from({length:S.cajas},(_,i)=>i+1);
   const acC=(S.cajasAC||[]).filter(c=>c>=1&&c<=S.cajas);
   const prio=(S.prio||[]).filter(c=>c>=1&&c<=S.cajas);
@@ -965,18 +1114,25 @@ async function rotarCajas(){
     <div id="rot-lbl" style="font-size:13.5px; font-weight:600; text-align:center; color:var(--ink);">Iniciando optimización...</div>
   `);
 
-  const total = days.length;
-  for(let iDay=0; iDay<total; iDay++){
-    const d = days[iDay];
-    const pct = Math.round(((iDay+1)/total)*100);
+  const total = activeDays.length;
+  let iDone = 0;
+  for(let cur=new Date(refStart); cur<=lastTarget; cur.setDate(cur.getDate()+1)){
+    const d=new Date(cur);
+    const k=key(d),dw=dow(d);
+    if(!activeKeys.has(k)){
+      addHist(plan(d).rows);
+      continue;
+    }
+
+    iDone++;
+    const pct = Math.round((iDone/total)*100);
     const bEl = document.getElementById('rot-bar');
     const lEl = document.getElementById('rot-lbl');
     if(bEl) bEl.style.width = pct + '%';
-    if(lEl) lEl.textContent = `Optimizando día ${d.getDate()} de ${MESES[M]} (${iDay+1}/${total})...`;
+    if(lEl) lEl.textContent = `Optimizando día ${d.getDate()} de ${MESES[d.getMonth()]} (${iDone}/${total})...`;
 
     await new Promise(r => setTimeout(r, 6));
 
-    const k=key(d),dw=dow(d);
     const rows=plan(d).rows;
     const mov=rows.filter(r=>r.st==='W'&&!r.mod&&!r.auto&&(!r.x||r.x.pat)&&(!r.pat||r.patRot)&&(r.sh==='M'||r.sh==='T')&&r.p.shift!=='V'&&!r.p.noRota);
     if(mov.length){
@@ -1031,16 +1187,16 @@ async function rotarCajas(){
       mov.forEach(r=>{
         const id=r.p.id,c=best[id];
         S.rot[k][id]=c;
-        last[id]=[c,...(last[id]||[])].slice(0,3);
-        uso[id]=uso[id]||{};uso[id][c]=(uso[id][c]||0)+1;
       });
     }
+    addHist(plan(d).rows);
   }
 
   close();
   commit();
   const n=reglasFallidas().length;
-  toast(n?`Cajas rotadas. ${n} día${n>1?'s':''} con reglas sin cumplir (ver aviso naranja)`:'Cajas rotadas y reglas optimizadas');
+  const extraLock=lockedCount?` (${lockedCount} día${lockedCount>1?'s':''} bloqueado${lockedCount>1?'s':''} sin modificar)`:'';
+  toast(n?`Cajas rotadas${extraLock}. ${n} día${n>1?'s':''} con reglas sin cumplir (ver aviso naranja)`:`Cajas rotadas y reglas optimizadas${extraLock}`);
 }
 
 const fmtMins=m=>{const h=Math.floor(m/60),n=m%60;return n?`${h}h ${n}m`:`${h}h`};
@@ -1101,6 +1257,8 @@ function loadLocal(){
       }
       S={...S,...parsed};
       S.feriados = S.feriados || {};
+      S.notas = S.notas || {};
+      S.locked = S.locked || {};
       S.ov = S.ov || {};
       S.rot = S.rot || {};
       S.reglas = S.reglas || [];
@@ -1150,6 +1308,7 @@ function importBackupJSON(){
         S={...S,...parsed};
         S.feriados=S.feriados||{};
         S.notas=S.notas||{};
+        S.locked=S.locked||{};
         commit();
         toast('¡Copia de seguridad restaurada correctamente!');
       }catch(err){
@@ -1186,6 +1345,22 @@ function openBackupSheet(){
   };
 }
 
+
+function isDayLocked(k){
+  return !!(S.locked&&S.locked[k]);
+}
+function toggleLockDay(k){
+  pushUndo();
+  S.locked=S.locked||{};
+  if(S.locked[k]){
+    delete S.locked[k];
+    toast('Día desbloqueado 🔓');
+  }else{
+    S.locked[k]=true;
+    toast('Día bloqueado 🔒 (no se modificará al rotar cajas)');
+  }
+  commit();
+}
 
 function openNoteModal(k) {
   const d = fromKey(k);
@@ -1290,6 +1465,7 @@ function renderSem() {
     d.setDate(mon.getDate() + i);
     return d;
   });
+  const allWkLocked = weekDays.every(d => isDayLocked(key(d)));
 
   main.innerHTML = `
     <div class="settings" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:18px; padding:14px 18px;">
@@ -1300,8 +1476,10 @@ function renderSem() {
         </div>
         <button class="icon" id="sem-next" aria-label="Semana siguiente">›</button>
       </div>
-      <div style="display:flex; gap:6px; align-items:center;">
+      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
         <button class="btn small" id="sem-today">Esta Semana</button>
+        <button class="btn small" id="sem-rot">🔄 Rotar Semana</button>
+        <button class="btn small ${allWkLocked?'primary':''}" id="sem-lock">${allWkLocked?'🔓 Desbloquear Sem.':'🔒 Bloquear Sem.'}</button>
         <button class="btn small" onclick="exportWeekXlsx(currentWeekStart)">📊 Excel Semana</button>
         <button class="btn small" onclick="window.print()">🖨️ Imprimir Semana</button>
       </div>
@@ -1311,14 +1489,16 @@ function renderSem() {
       ${weekDays.map(d => {
         const kDay = key(d);
         const dayNote = (S.notas && S.notas[kDay]) || '';
+        const locked = isDayLocked(kDay);
         return `
           <div class="sem-day-wrapper" data-k="${kDay}" id="sem-day-${kDay}">
             ${buildDayTableHTML(d, false)}
-            <div class="no-print" style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; background:var(--surface); border:1px solid var(--line); border-top:none; border-radius:0 0 12px 12px; margin-top:-20px; margin-bottom:15px;">
-              <span style="font-size:12.5px; color:var(--muted); font-weight:600; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; max-width:200px;">
+            <div class="no-print" style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; padding:8px 12px; background:var(--surface); border:1px solid var(--line); border-top:none; border-radius:0 0 12px 12px; margin-top:-20px; margin-bottom:15px;">
+              <span style="font-size:12.5px; color:var(--muted); font-weight:600; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; max-width:170px;">
                 ${dayNote ? '📝 ' + esc(dayNote) : 'Sin nota'}
               </span>
-              <div style="display:flex; gap:6px; flex-shrink:0;">
+              <div style="display:flex; gap:6px; flex-shrink:0; flex-wrap:wrap;">
+                <button class="btn small ${locked?'primary':''}" onclick="toggleLockDay('${kDay}')">${locked?'🔓 Bloqueado':'🔒 Bloquear'}</button>
                 <button class="btn small" onclick="openNoteModal('${kDay}')">📝 Nota</button>
                 <button class="btn small" onclick="copyWhatsAppDay('${kDay}')">📲 WhatsApp</button>
               </div>
@@ -1342,6 +1522,15 @@ function renderSem() {
     currentWeekStart.setHours(12, 0, 0, 0);
     currentWeekStart.setDate(currentWeekStart.getDate() - dow(currentWeekStart));
     renderSem();
+  };
+  document.getElementById('sem-rot').onclick = () => rotarCajas(weekDays);
+  document.getElementById('sem-lock').onclick = () => {
+    pushUndo();
+    S.locked = S.locked || {};
+    if (allWkLocked) weekDays.forEach(d => delete S.locked[key(d)]);
+    else weekDays.forEach(d => S.locked[key(d)] = true);
+    commit();
+    toast(allWkLocked ? 'Semana desbloqueada 🔓' : 'Semana bloqueada 🔒 (no se modificará al rotar)');
   };
 
   // Setup interactions for all 7 day tables
@@ -1385,8 +1574,8 @@ function renderCal(){
     if(!inM){h+=`<div class="day out" aria-hidden="true"><span class="n">${d.getDate()}</span></div>`;continue}
     const{c}=plan(d);const k=key(d);const dw=dow(d),w=S.week[dw];
     const bad=(w.M && c.M<w.nM) || (w.T && c.T<w.nT);const mod=!!S.ov[k];const low=lowHourRows(d).length>0;
-    const isFer=!!(S.feriados&&S.feriados[k]); const hasNote=!!(S.notas&&S.notas[k]);
-    h+=`<button class="day${bad?' bad':''}${low?' lowh':''}${isFer?' feriado-day':''}${k===selKey?' sel':''}" data-k="${k}" aria-label="${dayLabel(d)}"><span class="n">${d.getDate()}${mod?'<i title="Con cambios"></i>':''}</span>
+    const isFer=!!(S.feriados&&S.feriados[k]); const hasNote=!!(S.notas&&S.notas[k]); const locked=isDayLocked(k);
+    h+=`<button class="day${locked?' locked-day':''}${bad?' bad':''}${low?' lowh':''}${isFer?' feriado-day':''}${k===selKey?' sel':''}" data-k="${k}" aria-label="${dayLabel(d)}"><span class="n">${d.getDate()}<span style="display:inline-flex;align-items:center;gap:3px;">${locked?'<span title="Día bloqueado (no se modifica al rotar)" style="font-size:11px;line-height:1;">🔒</span>':''}${mod?'<i title="Con cambios"></i>':''}</span></span>
       ${isFer?`<span class="cov feriado-tag" title="Feriado: ${esc(S.feriados[k].name)}">★ ${esc(S.feriados[k].name)}</span>`:''}
       ${w.M?`<span class="cov M${c.M<w.nM?' short':''}">M ${c.M}</span>`:''}
       ${w.T?`<span class="cov T${c.T<w.nT?' short':''}">T ${c.T}</span>`:''}
@@ -1400,15 +1589,20 @@ function renderCal(){
   main.querySelectorAll('[data-lh]').forEach(b=>b.onclick=()=>{const x=lh[+b.dataset.lh];selKey=key(x.d);renderCal();document.getElementById('detail').scrollIntoView({behavior:'smooth',block:'start'})});
   main.querySelectorAll('[data-rgx]').forEach(b=>b.onclick=()=>{const x=rf[+b.dataset.rgx];selKey=key(x.d);renderCal();document.getElementById('detail').scrollIntoView({behavior:'smooth',block:'start'})});
   main.querySelectorAll('[data-mcx]').forEach(b=>b.onclick=()=>{const x=mc[+b.dataset.mcx];selKey=key(x.d);renderCal();document.getElementById('detail').scrollIntoView({behavior:'smooth',block:'start'})});
-  document.getElementById('rot').onclick=rotarCajas;
+  document.getElementById('rot').onclick=openRotarModal;
   document.getElementById('xls').onclick=exportXlsx;
   const rb=document.getElementById('reset');
   rb.onclick=()=>{
     if(rb.dataset.arm){
       pushUndo();
-      days.forEach(d=>{delete S.ov[key(d)];if(S.rot)delete S.rot[key(d)]});
+      let kept=0;
+      days.forEach(d=>{
+        const dk=key(d);
+        if(isDayLocked(dk)){kept++;return;}
+        delete S.ov[dk];if(S.rot)delete S.rot[dk];
+      });
       commit();
-      toast(`${MESES[M]} regenerado desde la configuración del personal`);
+      toast(kept?`${MESES[M]} regenerado (${kept} día${kept>1?'s':''} bloqueado${kept>1?'s':''} conservado${kept>1?'s':''})`:`${MESES[M]} regenerado desde la configuración del personal`);
       return;
     }
     rb.dataset.arm=1;rb.classList.add('danger');rb.textContent='Tocá de nuevo: borra los cambios del mes';
@@ -1490,6 +1684,7 @@ function buildDayTableHTML(d, isExport = false) {
   if(w.M && c.M<w.nM) notesHtml += `<div class="footer-row" style="color:#b91c1c; font-weight:700; margin-top:8px;">⚠ FALTAN ${w.nM-c.M} EN MAÑANA</div>`;
   if(w.T && c.T<w.nT) notesHtml += `<div class="footer-row" style="color:#b91c1c; font-weight:700; margin-top:8px;">⚠ FALTAN ${w.nT-c.T} EN TARDE</div>`;
   if(!isExport){
+    if(isDayLocked(k)) notesHtml += `<div class="footer-row no-export no-print" style="color:#475569; font-weight:700; margin-top:8px;">🔒 DÍA BLOQUEADO (no se modifica al rotar cajas)</div>`;
     const lw=lowHourRows(d);
     if(lw.length) notesHtml += `<div class="footer-row no-export" style="color:#b45309; font-weight:700; margin-top:8px;">⏱ MENOS HORAS: ${lw.map(x=>`${esc(x.p.name)} (${fmtMins(x.worked)} de ${fmtMins(x.need)})`).join(', ')}</div>`;
   }
@@ -1571,10 +1766,12 @@ function renderDetail(){
   const d=fromKey(selKey);const el=document.getElementById('detail');
   const k=key(d);
   const isFer=!!(S.feriados&&S.feriados[k]);
+  const locked=isDayLocked(k);
   el.innerHTML=`
       <div style="padding: 16px 0 10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <span style="font-weight:700; font-size: 15px; color: var(--accent);">Vista Previa (Tocá para editar o arrastrá para mover)</span>
-          <div style="display:flex; gap:6px;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="btn small ${locked?'primary':''}" onclick="toggleLockDay('${k}')">${locked?'🔓 Día bloqueado':'🔒 Bloquear día'}</button>
             <button class="btn small" onclick="openNoteModal('${k}')">📝 Nota</button>
             <button class="btn small" onclick="openFeriadoModal('${k}')">${isFer?'★ Editar Feriado':'+ Feriado'}</button>
             <button class="btn small" onclick="copyWhatsAppDay('${k}')">📲 WhatsApp</button>
