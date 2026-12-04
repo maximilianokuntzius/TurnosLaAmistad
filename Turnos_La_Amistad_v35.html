@@ -82,6 +82,17 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .chip.warn{border-color:var(--amber-line);color:var(--amber)}
 .cov.lowh-tag{background:var(--amber-bg);color:var(--amber);border:1px solid var(--amber-line)}
 .cov.feriado-tag{background:#fef08a;color:#854d0e;border:1px solid #eab308;font-size:10px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;}
+.cov.vac-tag{background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;font-size:10px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;}
+/* Login & Usuarios */
+.auth-screen{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--bg);}
+.auth-card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px;width:100%;max-width:380px;box-shadow:0 10px 30px rgba(0,0,0,0.08);display:flex;flex-direction:column;gap:12px;}
+.auth-card h2{font-family:var(--display);font-size:24px;margin:0;display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.auth-err{color:var(--danger);font-size:13px;font-weight:600;min-height:18px;}
+.user-pill{font-size:12px;font-weight:700;padding:4px 8px;border-radius:999px;background:var(--bg);border:1px solid var(--line);color:var(--ink);}
+.perm-grid{display:flex;flex-direction:column;gap:6px;margin-top:4px;}
+.perm-grid label{flex-direction:row;align-items:center;gap:8px;font-size:13px;color:var(--ink);font-weight:500;cursor:pointer;}
+.perm-grid input[type="checkbox"]{width:17px;height:17px;flex-shrink:0;}
+.usr-card{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--bg);display:flex;flex-direction:column;gap:8px;}
 .day .n{font-weight:700;font-size:14px;display:flex;justify-content:space-between}
 .day .n i{width:6px;height:6px;border-radius:50%;background:var(--danger);display:inline-block;margin-top:5px}
 .cov{font-size:11px;font-weight:600;border-radius:4px;padding:0 3px; background:#e2e8f0; color:#334155;}
@@ -393,15 +404,33 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
 </head>
 <body>
 
-<header><div class="wrap">
+<div id="auth-screen" class="auth-screen" hidden>
+  <form class="auth-card" id="login-form" autocomplete="on">
+    <h2><span>Turnos La Amistad</span><span class="ver-badge">v49</span></h2>
+    <p style="margin:0;color:var(--muted);font-size:13.5px;">Ingresá con tu usuario y contraseña para continuar.</p>
+    <label>Usuario<input type="text" id="login-user" autocomplete="username" placeholder="Ej: maxi" required></label>
+    <label>Contraseña<input type="password" id="login-pass" autocomplete="current-password" placeholder="Contraseña" required></label>
+    <label style="flex-direction:row;align-items:center;gap:8px;font-size:13px;color:var(--ink);cursor:pointer;">
+      <input type="checkbox" id="login-rem" checked style="width:18px;height:18px;"> Recordar sesión en este dispositivo
+    </label>
+    <div id="login-err" class="auth-err"></div>
+    <button type="submit" class="btn primary">Ingresar</button>
+    <div style="font-size:12px;color:var(--muted);text-align:center;" id="auth-sync">Conectando…</div>
+  </form>
+</div>
+
+<header id="app-header" hidden><div class="wrap">
   <div class="brand">
     <div class="brand-left">
       <h1>Turnos La Amistad</h1>
-      <span class="ver-badge">v38</span>
+      <span class="ver-badge">v49</span>
     </div>
     <div class="brand-right">
+      <span class="user-pill" id="user-pill" hidden></span>
+      <button class="btn small" id="btn-users" title="Administrar usuarios y permisos" hidden>👥 Usuarios</button>
       <button class="btn small" id="btn-undo" title="Deshacer último cambio (Ctrl+Z)" disabled style="opacity:0.4;">↺ Deshacer</button>
       <button class="btn small" id="btn-backup" title="Copia de seguridad y restauración">💾 Respaldo</button>
+      <button class="btn small" id="btn-logout" title="Cerrar sesión" hidden>Salir</button>
       <span class="sync" id="sync">Guardado</span>
     </div>
   </div>
@@ -422,7 +451,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
   </div>
 </div></header>
 
-<main class="wrap" id="main"></main>
+<main class="wrap" id="main" hidden></main>
 <div id="layer"></div>
 
 <script>
@@ -445,9 +474,256 @@ const firebaseConfig = {
   measurementId: "G-N8S5W22WMY"
 };
 
+const APP_VERSION = 'v49';
+const SESSION_KEY = 'turnos-amistad-session';
+const PENDING_KEY = 'turnos-amistad-pending';
+
+const PERMS_DEF = [
+  { id: 'ver_cal', label: 'Ver Calendario y Semana' },
+  { id: 'editar_turnos', label: 'Editar turnos, notas, feriados, vacaciones y bloqueos' },
+  { id: 'rotar', label: 'Rotar cajas y regenerar mes' },
+  { id: 'config', label: 'Configurar Días, Personal y Reglas' },
+  { id: 'reportes', label: 'Ver Hs. Extras y Estadística Cajas' },
+  { id: 'exportar', label: 'Exportar Excel, Imagen, Imprimir y WhatsApp' },
+  { id: 'respaldo', label: 'Deshacer cambios y Respaldo (JSON)' }
+];
+const ALL_PERMS = PERMS_DEF.map(p => p.id);
+
+function sha256Hex(ascii) {
+  function rightRotate(v, a) { return (v >>> a) | (v << (32 - a)); }
+  const mathPow = Math.pow, maxWord = mathPow(2, 32), lengthProperty = 'length';
+  let i, j, result = '';
+  const words = [], asciiBitLength = ascii[lengthProperty] * 8;
+  let hash = sha256Hex.h = sha256Hex.h || [], k = sha256Hex.k = sha256Hex.k || [], primeCounter = k[lengthProperty];
+  const isComposite = {};
+  for (let candidate = 2; primeCounter < 64; candidate++) {
+    if (!isComposite[candidate]) {
+      for (i = 0; i < 313; i += candidate) isComposite[i] = candidate;
+      hash[primeCounter] = (mathPow(candidate, 0.5) * maxWord) | 0;
+      k[primeCounter++] = (mathPow(candidate, 1 / 3) * maxWord) | 0;
+    }
+  }
+  ascii += '\x80';
+  while (ascii[lengthProperty] % 64 - 56) ascii += '\x00';
+  for (i = 0; i < ascii[lengthProperty]; i++) {
+    j = ascii.charCodeAt(i);
+    if (j >> 8) { ascii = unescape(encodeURIComponent(ascii)); break; }
+  }
+  for (i = 0; i < ascii[lengthProperty]; i++) {
+    words[i >> 2] |= ascii.charCodeAt(i) << ((3 - i) % 4) * 8;
+  }
+  words[words[lengthProperty]] = ((asciiBitLength / maxWord) | 0);
+  words[words[lengthProperty]] = (asciiBitLength);
+  let h = hash.slice(0, 8);
+  for (j = 0; j < words[lengthProperty];) {
+    const w = words.slice(j, j += 16), oldHash = h.slice(0);
+    for (i = 0; i < 64; i++) {
+      const w15 = w[i - 15], w2 = w[i - 2];
+      const a = h[0], e = h[4];
+      const temp1 = h[7] + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) + ((e & h[5]) ^ ((~e) & h[6])) + k[i]
+        + (w[i] = (i < 16) ? w[i] : (w[i - 16] + (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) + w[i - 7] + (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))) | 0);
+      const temp2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) + ((a & h[1]) ^ (a & h[2]) ^ (h[1] & h[2]));
+      h = [(temp1 + temp2) | 0].concat(h);
+      h[4] = (h[4] + temp1) | 0;
+      h.pop();
+    }
+    for (i = 0; i < 8; i++) h[i] = (h[i] + oldHash[i]) | 0;
+  }
+  for (i = 0; i < 8; i++) {
+    for (j = 3; j + 1; j--) {
+      const b = (h[i] >> (j * 8)) & 255;
+      result += ((b < 16) ? '0' : '') + b.toString(16);
+    }
+  }
+  return result;
+}
+function hashPassword(pwd) {
+  const bytes = unescape(encodeURIComponent(String(pwd || '')));
+  return sha256Hex('TLA_SALT_v1:' + bytes);
+}
+
+const DEFAULT_STATE = {
+  people:[
+    {id:'p_maxi',name:'Maxi',shift:'M',franco:6,caja:3,ini:'07:00',fin:'15:00'},
+    {id:'p_flor',name:'Flor',shift:'M',franco:-1,caja:1,ini:'09:30',fin:'13:30'},
+    {id:'p_juli',name:'Juli',shift:'M',franco:3,caja:5,ini:'08:30',fin:'13:30'},
+    {id:'p_eve',name:'Eve',shift:'M',franco:-1,caja:4,ini:'11:00',fin:'18:00'},
+    {id:'p_stefi',name:'Stefi',shift:'T',franco:-1,caja:6,ini:'13:30',fin:'21:30'},
+    {id:'p_cami',name:'Camilo',shift:'T',franco:-1,caja:5,ini:'13:30',fin:'21:30'},
+    {id:'p_mari',name:'Mari',shift:'T',franco:3,caja:3,ini:'15:00',fin:'21:00',isAC:true},
+    {id:'p_kiara',name:'Kiara',shift:'T',franco:2,caja:6,ini:'17:30',fin:'21:30'},
+    {id:'p_azul',name:'Azul',shift:'T',franco:1,caja:4,ini:'17:30',fin:'21:30'},
+    {id:'p_gero',name:'Gerónimo',shift:'T',franco:4,caja:3,ini:'17:30',fin:'21:30'}
+  ],
+  cajas:7,
+  prio:[5,4,3,1,2,6],
+  cajasAC:[7],
+  rot:{},
+  alt:[],
+  restr:[],
+  reglas:[
+    {id:'rg_rapidas',cajas:[4,5],modo:'alguna',dias:[0,1,2,3,4,5,6]},
+    {id:'rg_caja6',cajas:[6],modo:'todas',dias:[3,4,5]}
+  ],
+  week:[
+    {M:true, T:true, hM:['07:00','15:00'], hT:['13:30','21:30'], nM:4, nT:4},
+    {M:true, T:true, hM:['07:00','15:00'], hT:['13:30','21:30'], nM:4, nT:4},
+    {M:true, T:true, hM:['07:00','15:00'], hT:['13:30','21:30'], nM:4, nT:4},
+    {M:true, T:true, hM:['07:00','15:00'], hT:['13:30','21:30'], nM:4, nT:4},
+    {M:true, T:true, hM:['07:00','15:00'], hT:['13:30','21:30'], nM:4, nT:4},
+    {M:true, T:true, hM:['07:00','15:00'], hT:['13:30','21:30'], nM:4, nT:4},
+    {M:true, T:false, hM:['09:00','14:00'], hT:['13:30','21:30'], nM:4, nT:0}
+  ],
+  ov:{},
+  feriados:{},
+  notas:{},
+  locked:{},
+  vacaciones:[],
+  users:[]
+};
+
+function ensureMasterUser(state) {
+  state.users = Array.isArray(state.users) ? state.users.filter(u => u && u.username) : [];
+  let master = state.users.find(u => u.username.toLowerCase() === 'maxi' || u.isMaster);
+  if (!master) {
+    state.users.unshift({
+      id: 'u_master_maxi',
+      username: 'maxi',
+      passHash: hashPassword('426485'),
+      isMaster: true,
+      perms: [...ALL_PERMS]
+    });
+  } else {
+    master.isMaster = true;
+    master.perms = [...ALL_PERMS];
+    if (!master.passHash) master.passHash = hashPassword('426485');
+  }
+}
+
+function normalizeState(raw, isFresh = false) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const base = JSON.parse(JSON.stringify(DEFAULT_STATE));
+  const out = {
+    ...base,
+    ...src,
+    people: Array.isArray(src.people) ? src.people : base.people,
+    cajas: +src.cajas > 0 ? +src.cajas : base.cajas,
+    prio: Array.isArray(src.prio) ? src.prio : (isFresh ? base.prio : []),
+    cajasAC: Array.isArray(src.cajasAC) ? src.cajasAC : (isFresh ? base.cajasAC : []),
+    week: Array.isArray(src.week) && src.week.length === 7 ? src.week : base.week,
+    rot: (src.rot && typeof src.rot === 'object') ? src.rot : {},
+    ov: (src.ov && typeof src.ov === 'object') ? src.ov : {},
+    feriados: (src.feriados && typeof src.feriados === 'object') ? src.feriados : {},
+    notas: (src.notas && typeof src.notas === 'object') ? src.notas : {},
+    locked: (src.locked && typeof src.locked === 'object') ? src.locked : {},
+    reglas: Array.isArray(src.reglas) ? src.reglas : (isFresh ? base.reglas : []),
+    alt: Array.isArray(src.alt) ? src.alt : [],
+    restr: Array.isArray(src.restr) ? src.restr : [],
+    vacaciones: Array.isArray(src.vacaciones) ? src.vacaciones : [],
+    users: Array.isArray(src.users) ? src.users : []
+  };
+  ensureMasterUser(out);
+  return out;
+}
+
 let db = null;
 let turnosRef = null;
 let isCloudReady = false;
+let currentUser = null;
+
+function isMaster() { return !!(currentUser && currentUser.isMaster); }
+function hasPerm(perm) {
+  if (!currentUser) return false;
+  if (currentUser.isMaster) return true;
+  return Array.isArray(currentUser.perms) && currentUser.perms.includes(perm);
+}
+function canMutateAny() {
+  return hasPerm('editar_turnos') || hasPerm('rotar') || hasPerm('config');
+}
+
+function getSavedSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+function saveSession(user, remember) {
+  try {
+    const payload = JSON.stringify({ username: user.username, passHash: user.passHash });
+    localStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem(SESSION_KEY);
+    if (remember) localStorage.setItem(SESSION_KEY, payload);
+    else sessionStorage.setItem(SESSION_KEY, payload);
+  } catch (e) {}
+}
+function clearSession() {
+  try {
+    localStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem(SESSION_KEY);
+  } catch (e) {}
+}
+
+function tryAutoLogin() {
+  ensureMasterUser(S);
+  const sess = getSavedSession();
+  if (!sess || !sess.username || !sess.passHash) {
+    currentUser = null;
+    return false;
+  }
+  const found = (S.users || []).find(u => u.username.toLowerCase() === String(sess.username).toLowerCase() && u.passHash === sess.passHash);
+  if (found) {
+    currentUser = found;
+    return true;
+  }
+  currentUser = null;
+  return false;
+}
+
+function syncAuthWithState() {
+  ensureMasterUser(S);
+  if (currentUser) {
+    const updated = (S.users || []).find(u => u.username.toLowerCase() === currentUser.username.toLowerCase() && u.passHash === currentUser.passHash);
+    if (updated) currentUser = updated;
+    else { currentUser = null; clearSession(); }
+  } else {
+    tryAutoLogin();
+  }
+  updateAuthUI();
+}
+
+function updateAuthUI() {
+  const authEl = document.getElementById('auth-screen');
+  const hdrEl = document.getElementById('app-header');
+  const mainEl = document.getElementById('main');
+  const pill = document.getElementById('user-pill');
+  const btnUsr = document.getElementById('btn-users');
+  const btnOut = document.getElementById('btn-logout');
+  const btnUndo = document.getElementById('btn-undo');
+  const btnBk = document.getElementById('btn-backup');
+  if (!authEl || !hdrEl || !mainEl) return;
+
+  if (!currentUser) {
+    authEl.hidden = false;
+    hdrEl.hidden = true;
+    mainEl.hidden = true;
+    if (pill) pill.hidden = true;
+    if (btnUsr) btnUsr.hidden = true;
+    if (btnOut) btnOut.hidden = true;
+    close();
+  } else {
+    authEl.hidden = true;
+    hdrEl.hidden = false;
+    mainEl.hidden = false;
+    if (pill) {
+      pill.hidden = false;
+      pill.textContent = (currentUser.isMaster ? '👑 ' : '👤 ') + currentUser.username;
+    }
+    if (btnUsr) btnUsr.hidden = !isMaster();
+    if (btnOut) btnOut.hidden = false;
+    if (btnUndo) btnUndo.hidden = !(hasPerm('respaldo') && canMutateAny());
+    if (btnBk) btnBk.hidden = !hasPerm('respaldo');
+  }
+}
 
 function initFirebase() {
   try {
@@ -459,34 +735,40 @@ function initFirebase() {
       turnosRef = db.ref('turnos_amistad');
       setSync('Conectando ☁️…');
 
-      // Escuchar cambios en tiempo real desde cualquier dispositivo
       turnosRef.on('value', snapshot => {
         const cloudData = snapshot.val();
+        let hasPendingLocal = false;
+        try { hasPendingLocal = localStorage.getItem(PENDING_KEY) === '1'; } catch (e) {}
+
         if (cloudData && Array.isArray(cloudData.people)) {
-          S = { ...S, ...cloudData };
-          S.feriados = S.feriados || {};
-          S.notas = S.notas || {};
-          S.locked = S.locked || {};
-          S.ov = S.ov || {};
-          S.rot = S.rot || {};
-          S.reglas = S.reglas || [];
-          S.alt = S.alt || [];
-          S.restr = S.restr || [];
-          try { localStorage.setItem('turnos-amistad', JSON.stringify(S)); } catch(e){}
-          isCloudReady = true;
-          setSync('En línea ☁️');
+          if (hasPendingLocal && !isCloudReady) {
+            // Hay cambios locales pendientes que no llegaron a subirse antes de recargar
+            ensureMasterUser(S);
+            isCloudReady = true;
+            setSync('Sincronizando cambios locales…');
+            flushCloudSave();
+          } else {
+            S = normalizeState(cloudData, false);
+            try { localStorage.setItem('turnos-amistad', JSON.stringify(S)); } catch (e) {}
+            isCloudReady = true;
+            setSync('En línea ☁️');
+          }
+          syncAuthWithState();
           render();
         } else if (!cloudData) {
-          // Primera vez: subir estado inicial a la nube
+          isCloudReady = true;
+          ensureMasterUser(S);
           turnosRef.set(clean(S))
             .then(() => {
-              isCloudReady = true;
+              try { localStorage.removeItem(PENDING_KEY); } catch (e) {}
               setSync('En línea ☁️');
             })
             .catch(err => {
               console.warn('Error subiendo estado inicial a Firebase:', err);
               setSync('Guardado local 📱');
             });
+          syncAuthWithState();
+          render();
         }
       }, err => {
         console.warn('Error en conexión Firebase:', err);
@@ -501,40 +783,7 @@ function initFirebase() {
   }
 }
 
-let S={
-people:[
-  {id:'p_maxi',name:'Maxi',shift:'M',franco:6,caja:3,ini:'07:00',fin:'15:00'},
-  {id:'p_flor',name:'Flor',shift:'M',franco:-1,caja:1,ini:'09:30',fin:'13:30'},
-  {id:'p_juli',name:'Juli',shift:'M',franco:3,caja:5,ini:'08:30',fin:'13:30'},
-  {id:'p_eve',name:'Eve',shift:'M',franco:-1,caja:4,ini:'11:00',fin:'18:00'},
-  {id:'p_stefi',name:'Stefi',shift:'T',franco:-1,caja:6,ini:'13:30',fin:'21:30'},
-  {id:'p_cami',name:'Camilo',shift:'T',franco:-1,caja:5,ini:'13:30',fin:'21:30'},
-  {id:'p_mari',name:'Mari',shift:'T',franco:3,caja:3,ini:'15:00',fin:'21:00',isAC:true},
-  {id:'p_kiara',name:'Kiara',shift:'T',franco:2,caja:6,ini:'17:30',fin:'21:30'},
-  {id:'p_azul',name:'Azul',shift:'T',franco:1,caja:4,ini:'17:30',fin:'21:30'},
-  {id:'p_gero',name:'Gerónimo',shift:'T',franco:4,caja:3,ini:'17:30',fin:'21:30'}
-],
-cajas:7,
-prio:[5,4,3,1,2,6],
-cajasAC:[7],
-rot:{},
-alt:[],
-restr:[],
-reglas:[
-  {id:'rg_rapidas',cajas:[4,5],modo:'alguna',dias:[0,1,2,3,4,5,6]},
-  {id:'rg_caja6',cajas:[6],modo:'todas',dias:[3,4,5]}
-],
-week:[
-  {M:true, T:true, hM:['07:00','15:00'], hT:['13:30','21:30'], nM:4, nT:4}, // L
-  {M:true, T:true, hM:['07:00','15:00'], hT:['13:30','21:30'], nM:4, nT:4}, // M
-  {M:true, T:true, hM:['07:00','15:00'], hT:['13:30','21:30'], nM:4, nT:4}, // X
-  {M:true, T:true, hM:['07:00','15:00'], hT:['13:30','21:30'], nM:4, nT:4}, // J
-  {M:true, T:true, hM:['07:00','15:00'], hT:['13:30','21:30'], nM:4, nT:4}, // V
-  {M:true, T:true, hM:['07:00','15:00'], hT:['13:30','21:30'], nM:4, nT:4}, // S
-  {M:true, T:false, hM:['09:00','14:00'], hT:['13:30','21:30'], nM:4, nT:0} // D
-],
-ov:{},
-feriados:{}, notas:{}, locked:{}};
+let S = normalizeState(DEFAULT_STATE, true);
 
 let view='cal';
 const today=new Date();
@@ -548,6 +797,7 @@ let undoStack = [];
 let redoStack = [];
 
 function pushUndo() {
+  if (!canMutateAny()) return;
   try {
     undoStack.push(JSON.stringify(S));
     if (undoStack.length > 30) undoStack.shift();
@@ -557,10 +807,11 @@ function pushUndo() {
 }
 
 function undo() {
+  if (!hasPerm('respaldo') || !canMutateAny()) return;
   if (!undoStack.length) return;
   try {
     redoStack.push(JSON.stringify(S));
-    S = JSON.parse(undoStack.pop());
+    S = normalizeState(JSON.parse(undoStack.pop()), false);
     commit(true);
     updateUndoUI();
     toast('Acción deshecha ↺');
@@ -568,10 +819,11 @@ function undo() {
 }
 
 function redo() {
+  if (!hasPerm('respaldo') || !canMutateAny()) return;
   if (!redoStack.length) return;
   try {
     undoStack.push(JSON.stringify(S));
-    S = JSON.parse(redoStack.pop());
+    S = normalizeState(JSON.parse(redoStack.pop()), false);
     commit(true);
     updateUndoUI();
     toast('Acción rehecha ↻');
@@ -758,11 +1010,20 @@ function freeSlot(rows,sh,dw,pp){
 }
 function count(rows){const c={M:0,T:0};rows.forEach(r=>{if(r.st==='W'&&r.sh)c[r.sh]++;if(r.st==='W'&&r.x&&!r.x.pat)c[r.x.sh]++});return c}
 
+function getVacacionFor(pid, k) {
+  return (S.vacaciones || []).find(v => v && v.pid === pid && v.desde && v.hasta && k >= v.desde && k <= v.hasta) || null;
+}
+
 function plan(d){
   const k=key(d),dw=dow(d),o=S.ov[k]||{},w=S.week[dw];
   const rows=S.people.map(p=>{
     let a;
-    if(o[p.id])a={...o[p.id],mod:true};
+    const vacEntry = getVacacionFor(p.id, k);
+    if(o[p.id]){
+      a={...o[p.id],mod:true};
+      if(a.st==='VAC'&&!a.vacLabel&&vacEntry)a.vacLabel=vacEntry.label||'Licencia anual';
+    }
+    else if(vacEntry) a={st:'VAC',vacLabel:vacEntry.label||'Licencia anual'};
     else if(p.franco===dw || (!w.M && p.shift==='M') || (!w.T && p.shift==='T' && !(dw===6 && w.M && p.domSchedule && p.domSchedule.includes('-')))) a={st:'F'};
     else if(p.shift==='V')a={st:'W',sh:null};
     else {
@@ -938,6 +1199,7 @@ function reglasFallidas(){
 
 /* Modal para elegir alcance de rotación: mes, semana o rango de fechas */
 function openRotarModal(){
+  if(!hasPerm('rotar')){toast('Sin permiso para rotar cajas');return}
   const days=monthDays();
   const weeks=[];
   days.forEach(d=>{if(!weeks.length||dow(d)===0)weeks.push([]);weeks[weeks.length-1].push(d)});
@@ -1061,6 +1323,7 @@ function openRotarModal(){
 
 /* Optimización asíncrona de rotación de cajas */
 async function rotarCajas(customDays){
+  if(!hasPerm('rotar')){toast('Sin permiso para rotar cajas');return}
   const days=(Array.isArray(customDays)&&customDays.length?customDays:monthDays()).slice().sort((a,b)=>a-b);
   const activeDays=days.filter(d=>!isDayLocked(key(d)));
   const lockedCount=days.length-activeDays.length;
@@ -1225,47 +1488,60 @@ function problems(){
 
 /* ---------- guardado y backup con sincronización en la nube ---------- */
 function clean(o){return JSON.parse(JSON.stringify(o))}
+function flushCloudSave(){
+  clearTimeout(saveTimer);
+  if(!turnosRef||!isCloudReady)return;
+  turnosRef.set(clean(S))
+    .then(()=>{
+      try{localStorage.removeItem(PENDING_KEY)}catch(e){}
+      setSync('Sincronizado ☁️');
+    })
+    .catch(err=>{
+      console.warn('Cloud save error:',err);
+      setSync('Guardado local 📱');
+    });
+}
 function save(){
   lastLocal=Date.now();
   setSync('Guardando…');
-  try{localStorage.setItem('turnos-amistad',JSON.stringify(S))}catch(e){}
+  try{
+    localStorage.setItem('turnos-amistad',JSON.stringify(S));
+    localStorage.setItem(PENDING_KEY,'1');
+  }catch(e){}
   
   clearTimeout(saveTimer);
   saveTimer=setTimeout(()=>{
-    if(turnosRef){
-      turnosRef.set(clean(S))
-        .then(()=>setSync('Sincronizado ☁️'))
-        .catch(err=>{
-          console.warn('Cloud save error:',err);
-          setSync('Guardado local 📱');
-        });
-    } else {
+    if(turnosRef&&isCloudReady){
+      flushCloudSave();
+    } else if(!turnosRef) {
+      try{localStorage.removeItem(PENDING_KEY)}catch(e){}
       setSync('Guardado local 📱');
+    } else {
+      setSync('Pendiente de nube…');
     }
   },350);
 }
-function setSync(t){const el=document.getElementById('sync');if(el)el.textContent=t}
+function setSync(t){
+  const el=document.getElementById('sync');if(el)el.textContent=t;
+  const ael=document.getElementById('auth-sync');if(ael)ael.textContent=t;
+}
 function loadLocal(){
   try{
     const t=localStorage.getItem('turnos-amistad');
     if(t){
       const parsed = JSON.parse(t);
-      if (parsed.need !== undefined) {
-        parsed.week = DOWS.map(()=>({M:true, T:true, hM:[...parsed.hours.M], hT:[...parsed.hours.T], nM:parsed.need, nT:parsed.need}));
+      if (parsed && parsed.need !== undefined && parsed.hours) {
+        parsed.week = DOWS.map(()=>({M:true, T:true, hM:[...(parsed.hours.M||['07:00','15:00'])], hT:[...(parsed.hours.T||['13:30','21:30'])], nM:parsed.need, nT:parsed.need}));
         parsed.week[6] = {M:true, T:false, hM:['09:00','14:00'], hT:['13:30','21:30'], nM:parsed.need, nT:0};
         delete parsed.need; delete parsed.hours;
       }
-      S={...S,...parsed};
-      S.feriados = S.feriados || {};
-      S.notas = S.notas || {};
-      S.locked = S.locked || {};
-      S.ov = S.ov || {};
-      S.rot = S.rot || {};
-      S.reglas = S.reglas || [];
-      S.alt = S.alt || [];
-      S.restr = S.restr || [];
+      if (parsed && Array.isArray(parsed.people)) {
+        S = normalizeState(parsed, false);
+      }
     }
   }catch(e){}
+  tryAutoLogin();
+  updateAuthUI();
 }
 function commit(skipSaveHistory = false){
   save();
@@ -1274,6 +1550,7 @@ function commit(skipSaveHistory = false){
 }
 
 function exportBackupJSON(){
+  if(!hasPerm('respaldo')){toast('No tenés permiso para respaldos');return}
   try{
     const dataStr="data:text/json;charset=utf-8,"+encodeURIComponent(JSON.stringify(S,null,2));
     const dl=document.createElement('a');
@@ -1290,6 +1567,7 @@ function exportBackupJSON(){
 }
 
 function importBackupJSON(){
+  if(!hasPerm('respaldo')){toast('No tenés permiso para restaurar respaldos');return}
   const inp=document.createElement('input');
   inp.type='file';
   inp.accept='.json,application/json';
@@ -1305,10 +1583,11 @@ function importBackupJSON(){
           return;
         }
         pushUndo();
-        S={...S,...parsed};
-        S.feriados=S.feriados||{};
-        S.notas=S.notas||{};
-        S.locked=S.locked||{};
+        if(!Array.isArray(parsed.users)&&Array.isArray(S.users)&&S.users.length){
+          parsed.users = clean(S.users);
+        }
+        S = normalizeState(parsed, false);
+        syncAuthWithState();
         commit();
         toast('¡Copia de seguridad restaurada correctamente!');
       }catch(err){
@@ -1321,6 +1600,7 @@ function importBackupJSON(){
 }
 
 function openBackupSheet(){
+  if(!hasPerm('respaldo')){toast('Sin permiso de respaldos');return}
   const s=sheet(`
     <h3>Copia de Seguridad y Respaldos</h3>
     <p style="color:var(--muted); font-size:13.5px; margin:0 0 10px;">
@@ -1330,7 +1610,7 @@ function openBackupSheet(){
       <button class="btn primary" id="bk-exp">📤 Descargar Copia de Seguridad (JSON)</button>
       <button class="btn" id="bk-imp">📥 Restaurar desde Copia de Seguridad</button>
       <hr style="border:none; border-top:1px solid var(--line); margin:4px 0;">
-      <button class="btn danger" id="bk-rst">⚠️ Restablecer todo a valores de fábrica</button>
+      ${isMaster()?'<button class="btn danger" id="bk-rst">⚠️ Restablecer todo a valores de fábrica</button>':''}
       <button class="btn" id="bk-cls">Cerrar</button>
     </div>
   `);
@@ -1338,11 +1618,211 @@ function openBackupSheet(){
   s.querySelector('#bk-imp').onclick=()=>{close();importBackupJSON()};
   s.querySelector('#bk-cls').onclick=close;
   const rb=s.querySelector('#bk-rst');
-  rb.onclick=()=>{
+  if(rb) rb.onclick=()=>{
     if(!rb.dataset.arm){rb.dataset.arm='1';rb.textContent='¿Seguro? Tocá de nuevo para borrar TODO';return}
     localStorage.removeItem('turnos-amistad');
+    localStorage.removeItem(PENDING_KEY);
     location.reload();
   };
+}
+
+function openUsersModal(){
+  if(!isMaster()){toast('Solo el usuario master puede gestionar usuarios');return}
+  ensureMasterUser(S);
+  const s=sheet(`
+    <h3>👥 Usuarios y Permisos</h3>
+    <p style="margin:0;font-size:13px;color:var(--muted);">Creá usuarios, elegí sus permisos o cambiá contraseñas. El usuario master <b>maxi</b> tiene acceso total.</p>
+    <div id="users-list" style="display:flex;flex-direction:column;gap:10px;max-height:44vh;overflow:auto;"></div>
+    <hr style="border:none;border-top:1px solid var(--line);margin:2px 0;">
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      <strong style="font-size:14px;">Crear nuevo usuario</strong>
+      <div class="grid2">
+        <label>Usuario<input type="text" id="nu-name" placeholder="Ej: cajero1"></label>
+        <label>Contraseña<input type="password" id="nu-pass" placeholder="Contraseña"></label>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="btn small" id="nu-pre-ro">Solo lectura</button>
+        <button type="button" class="btn small" id="nu-pre-enc">Encargado</button>
+        <button type="button" class="btn small" id="nu-pre-all">Todos</button>
+      </div>
+      <div class="perm-grid" id="nu-perms">
+        ${PERMS_DEF.map(pr=>`<label><input type="checkbox" value="${pr.id}" ${pr.id==='ver_cal'?'checked':''}> ${esc(pr.label)}</label>`).join('')}
+      </div>
+      <div class="grid2" style="margin-top:4px;">
+        <button type="button" class="btn primary" id="nu-add">➕ Crear usuario</button>
+        <button type="button" class="btn" id="nu-close">Cerrar</button>
+      </div>
+    </div>
+  `);
+
+  const listEl=s.querySelector('#users-list');
+  const renderList=()=>{
+    ensureMasterUser(S);
+    listEl.innerHTML=S.users.map(u=>{
+      const master=!!u.isMaster;
+      return `<div class="usr-card" data-uid="${u.id}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="font-weight:700;font-size:15px;">${master?'👑':'👤'} ${esc(u.username)} ${master?'<span class="ver-badge">MASTER</span>':''}</div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn small" data-upwd="${u.id}">🔑 Cambiar clave</button>
+            ${master?'':`<button type="button" class="btn small danger" data-udel="${u.id}">Quitar</button>`}
+          </div>
+        </div>
+        ${master?'<div style="font-size:12px;color:var(--muted);">Acceso completo y gestión de usuarios.</div>':`
+          <div class="perm-grid">
+            ${PERMS_DEF.map(pr=>`<label><input type="checkbox" data-uperm="${pr.id}" ${(u.perms||[]).includes(pr.id)?'checked':''}> ${esc(pr.label)}</label>`).join('')}
+          </div>
+        `}
+      </div>`;
+    }).join('');
+
+    listEl.querySelectorAll('[data-uperm]').forEach(cb=>{
+      cb.onchange=()=>{
+        const uidVal=cb.closest('.usr-card').dataset.uid;
+        const usr=S.users.find(x=>x.id===uidVal);
+        if(!usr||usr.isMaster)return;
+        usr.perms=[...cb.closest('.perm-grid').querySelectorAll('[data-uperm]:checked')].map(x=>x.value);
+        save();
+        toast(`Permisos de ${usr.username} actualizados`);
+      };
+    });
+
+    listEl.querySelectorAll('[data-upwd]').forEach(btn=>{
+      btn.onclick=()=>{
+        const uidVal=btn.dataset.upwd;
+        const usr=S.users.find(x=>x.id===uidVal);
+        if(!usr)return;
+        const card=btn.closest('.usr-card');
+        let box=card.querySelector('.pwd-inline');
+        if(box){box.remove();return}
+        box=document.createElement('div');
+        box.className='pwd-inline';
+        box.style='display:flex;gap:6px;margin-top:4px;';
+        box.innerHTML=`<input type="password" placeholder="Nueva contraseña para ${esc(usr.username)}" style="flex:1;"><button type="button" class="btn primary small">Guardar</button>`;
+        card.appendChild(box);
+        const inp=box.querySelector('input');
+        inp.focus();
+        box.querySelector('button').onclick=()=>{
+          const np=inp.value.trim();
+          if(!np){toast('Ingresá una contraseña válida');return}
+          usr.passHash=hashPassword(np);
+          if(currentUser&&currentUser.id===usr.id){
+            saveSession(usr,!!localStorage.getItem(SESSION_KEY));
+          }
+          save();
+          box.remove();
+          toast(`Contraseña de ${usr.username} actualizada 🔑`);
+        };
+      };
+    });
+
+    listEl.querySelectorAll('[data-udel]').forEach(btn=>{
+      btn.onclick=()=>{
+        if(!btn.dataset.arm){btn.dataset.arm='1';btn.textContent='¿Seguro?';return}
+        const uidVal=btn.dataset.udel;
+        S.users=S.users.filter(x=>x.id!==uidVal||x.isMaster);
+        save();
+        renderList();
+        toast('Usuario eliminado');
+      };
+    });
+  };
+
+  const setNewPerms=(ids)=>{
+    s.querySelectorAll('#nu-perms input[type="checkbox"]').forEach(cb=>{cb.checked=ids.includes(cb.value)});
+  };
+  s.querySelector('#nu-pre-ro').onclick=()=>setNewPerms(['ver_cal']);
+  s.querySelector('#nu-pre-enc').onclick=()=>setNewPerms(['ver_cal','editar_turnos','rotar','exportar']);
+  s.querySelector('#nu-pre-all').onclick=()=>setNewPerms([...ALL_PERMS]);
+  s.querySelector('#nu-close').onclick=close;
+
+  s.querySelector('#nu-add').onclick=()=>{
+    const uname=s.querySelector('#nu-name').value.trim();
+    const upass=s.querySelector('#nu-pass').value;
+    if(!uname){toast('Escribí un nombre de usuario');return}
+    if(!upass){toast('Escribí una contraseña');return}
+    if(S.users.some(x=>x.username.toLowerCase()===uname.toLowerCase())){toast('Ese usuario ya existe');return}
+    const perms=[...s.querySelectorAll('#nu-perms input:checked')].map(x=>x.value);
+    S.users.push({id:'u_'+Math.random().toString(36).slice(2,8),username:uname,passHash:hashPassword(upass),isMaster:false,perms});
+    s.querySelector('#nu-name').value='';
+    s.querySelector('#nu-pass').value='';
+    save();
+    renderList();
+    toast(`Usuario "${uname}" creado`);
+  };
+
+  renderList();
+}
+
+function openVacacionesModal(){
+  if(!hasPerm('editar_turnos')){toast('No tenés permiso para cargar vacaciones');return}
+  if(!S.people.length){toast('Primero cargá el personal');return}
+  const defD=selKey||key(today);
+  const s=sheet(`
+    <h3>✈️ Vacaciones / Licencia anual</h3>
+    <p style="margin:0;font-size:13px;color:var(--muted);">Asigná un rango de fechas de vacaciones a un cajero. Aparecerá automáticamente abajo en cada día seleccionado.</p>
+    <div class="grid2">
+      <label class="full">Cajero
+        <select id="vac-pid">${S.people.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>
+      </label>
+      <label>Desde<input type="date" id="vac-d1" value="${defD}"></label>
+      <label>Hasta<input type="date" id="vac-d2" value="${defD}"></label>
+      <label class="full">Texto a mostrar<input type="text" id="vac-lbl" value="Licencia anual" placeholder="Ej: Licencia anual"></label>
+    </div>
+    <button type="button" class="btn primary" id="vac-add">➕ Agregar vacaciones</button>
+    <hr style="border:none;border-top:1px solid var(--line);margin:2px 0;">
+    <strong style="font-size:14px;">Vacaciones programadas</strong>
+    <div id="vac-list" style="display:flex;flex-direction:column;gap:8px;max-height:30vh;overflow:auto;"></div>
+    <button type="button" class="btn" id="vac-close">Cerrar</button>
+  `);
+
+  const d1Inp=s.querySelector('#vac-d1');
+  const d2Inp=s.querySelector('#vac-d2');
+  let d2Touched=false;
+  d1Inp.onchange=()=>{if(!d2Touched||d2Inp.value<d1Inp.value)d2Inp.value=d1Inp.value};
+  d2Inp.onchange=()=>{d2Touched=true};
+
+  const listEl=s.querySelector('#vac-list');
+  const fmtD=k=>{const[a,b,c]=(k||'').split('-');return a?`${c}/${b}/${a}`:k};
+  const renderVacList=()=>{
+    const list=(S.vacaciones||[]).slice().sort((a,b)=>a.desde.localeCompare(b.desde));
+    if(!list.length){
+      listEl.innerHTML='<span style="font-size:13px;color:var(--muted);">No hay vacaciones cargadas.</span>';
+      return;
+    }
+    listEl.innerHTML=list.map(v=>{
+      const p=S.people.find(x=>x.id===v.pid);
+      return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);">
+        <div style="font-size:13px;">
+          <b>${esc(p?p.name:'(Eliminado)')}</b> · ${esc(v.label||'Licencia anual')}<br>
+          <span style="color:var(--muted);">${fmtD(v.desde)} al ${fmtD(v.hasta)}</span>
+        </div>
+        <button type="button" class="btn small danger" data-vdel="${v.id}">Quitar</button>
+      </div>`;
+    }).join('');
+    listEl.querySelectorAll('[data-vdel]').forEach(b=>b.onclick=()=>{
+      pushUndo();
+      S.vacaciones=(S.vacaciones||[]).filter(x=>x.id!==b.dataset.vdel);
+      commit();
+      renderVacList();
+      toast('Vacaciones quitadas');
+    });
+  };
+
+  s.querySelector('#vac-add').onclick=()=>{
+    const pid=s.querySelector('#vac-pid').value;
+    const d1=d1Inp.value,d2=d2Inp.value;
+    const lbl=s.querySelector('#vac-lbl').value.trim()||'Licencia anual';
+    if(!pid||!d1||!d2||d1>d2){toast('Seleccioná un rango de fechas válido');return}
+    pushUndo();
+    S.vacaciones=S.vacaciones||[];
+    S.vacaciones.push({id:'vac_'+Math.random().toString(36).slice(2,8),pid,desde:d1,hasta:d2,label:lbl});
+    commit();
+    renderVacList();
+    toast('Vacaciones agregadas ✈️');
+  };
+  s.querySelector('#vac-close').onclick=close;
+  renderVacList();
 }
 
 
@@ -1350,6 +1830,7 @@ function isDayLocked(k){
   return !!(S.locked&&S.locked[k]);
 }
 function toggleLockDay(k){
+  if(!hasPerm('editar_turnos')){toast('Sin permiso para bloquear días');return}
   pushUndo();
   S.locked=S.locked||{};
   if(S.locked[k]){
@@ -1363,6 +1844,7 @@ function toggleLockDay(k){
 }
 
 function openNoteModal(k) {
+  if(!hasPerm('editar_turnos')){toast('Sin permiso para editar notas');return}
   const d = fromKey(k);
   const cur = (S.notas && S.notas[k]) || '';
   const s = sheet(`
@@ -1395,6 +1877,7 @@ function openNoteModal(k) {
 }
 
 function openFeriadoModal(k){
+  if(!hasPerm('editar_turnos')){toast('Sin permiso para editar feriados');return}
   const d=fromKey(k);
   const cur=(S.feriados&&S.feriados[k])?S.feriados[k].name:'';
   const s=sheet(`
@@ -1430,16 +1913,40 @@ function openFeriadoModal(k){
 }
 
 /* ---------- vistas ---------- */
+const VIEW_PERM = {
+  cal: 'ver_cal',
+  sem: 'ver_cal',
+  day: 'config',
+  per: 'config',
+  rep: 'reportes',
+  box: 'reportes',
+  img: 'exportar'
+};
 const main=document.getElementById('main');
 function render(){
+  updateAuthUI();
+  if(!currentUser)return;
+
+  const tabs=['cal','sem','day','per','rep','box','img'];
+  tabs.forEach(t=>{
+    const el=document.getElementById('tab-'+t);
+    if(el) el.hidden = !hasPerm(VIEW_PERM[t]);
+  });
+  if(!hasPerm(VIEW_PERM[view])){
+    const firstAllowed = tabs.find(t=>hasPerm(VIEW_PERM[t]));
+    if(!firstAllowed){
+      document.getElementById('mlabel').textContent=`${MESES[M]} ${Y}`;
+      main.innerHTML=`<div class="empty"><p>Tu usuario no tiene secciones habilitadas. Pedile permisos al administrador.</p></div>`;
+      return;
+    }
+    view = firstAllowed;
+  }
+
   document.getElementById('mlabel').textContent=`${MESES[M]} ${Y}`;
-  document.getElementById('tab-cal').setAttribute('aria-selected',view==='cal');
-  document.getElementById('tab-sem').setAttribute('aria-selected',view==='sem');
-  document.getElementById('tab-day').setAttribute('aria-selected',view==='day');
-  document.getElementById('tab-per').setAttribute('aria-selected',view==='per');
-  document.getElementById('tab-rep').setAttribute('aria-selected',view==='rep');
-  document.getElementById('tab-box').setAttribute('aria-selected',view==='box');
-  document.getElementById('tab-img').setAttribute('aria-selected',view==='img');
+  tabs.forEach(t=>{
+    const el=document.getElementById('tab-'+t);
+    if(el) el.setAttribute('aria-selected',view===t);
+  });
   
   if(view==='cal') renderCal();
   else if(view==='sem') renderSem();
@@ -1466,6 +1973,9 @@ function renderSem() {
     return d;
   });
   const allWkLocked = weekDays.every(d => isDayLocked(key(d)));
+  const canEdit = hasPerm('editar_turnos');
+  const canRot = hasPerm('rotar');
+  const canExp = hasPerm('exportar');
 
   main.innerHTML = `
     <div class="settings" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:18px; padding:14px 18px;">
@@ -1478,10 +1988,10 @@ function renderSem() {
       </div>
       <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
         <button class="btn small" id="sem-today">Esta Semana</button>
-        <button class="btn small" id="sem-rot">🔄 Rotar Semana</button>
-        <button class="btn small ${allWkLocked?'primary':''}" id="sem-lock">${allWkLocked?'🔓 Desbloquear Sem.':'🔒 Bloquear Sem.'}</button>
-        <button class="btn small" onclick="exportWeekXlsx(currentWeekStart)">📊 Excel Semana</button>
-        <button class="btn small" onclick="window.print()">🖨️ Imprimir Semana</button>
+        ${canRot?'<button class="btn small" id="sem-rot">🔄 Rotar Semana</button>':''}
+        ${canEdit?`<button class="btn small ${allWkLocked?'primary':''}" id="sem-lock">${allWkLocked?'🔓 Desbloquear Sem.':'🔒 Bloquear Sem.'}</button>`:''}
+        ${canExp?'<button class="btn small" onclick="exportWeekXlsx(currentWeekStart)">📊 Excel Semana</button>':''}
+        ${canExp?'<button class="btn small" onclick="window.print()">🖨️ Imprimir Semana</button>':''}
       </div>
     </div>
 
@@ -1492,15 +2002,15 @@ function renderSem() {
         const locked = isDayLocked(kDay);
         return `
           <div class="sem-day-wrapper" data-k="${kDay}" id="sem-day-${kDay}">
-            ${buildDayTableHTML(d, false)}
+            ${buildDayTableHTML(d, false, !canEdit)}
             <div class="no-print" style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; padding:8px 12px; background:var(--surface); border:1px solid var(--line); border-top:none; border-radius:0 0 12px 12px; margin-top:-20px; margin-bottom:15px;">
               <span style="font-size:12.5px; color:var(--muted); font-weight:600; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; max-width:170px;">
                 ${dayNote ? '📝 ' + esc(dayNote) : 'Sin nota'}
               </span>
               <div style="display:flex; gap:6px; flex-shrink:0; flex-wrap:wrap;">
-                <button class="btn small ${locked?'primary':''}" onclick="toggleLockDay('${kDay}')">${locked?'🔓 Bloqueado':'🔒 Bloquear'}</button>
-                <button class="btn small" onclick="openNoteModal('${kDay}')">📝 Nota</button>
-                <button class="btn small" onclick="copyWhatsAppDay('${kDay}')">📲 WhatsApp</button>
+                ${canEdit?`<button class="btn small ${locked?'primary':''}" onclick="toggleLockDay('${kDay}')">${locked?'🔓 Bloqueado':'🔒 Bloquear'}</button>`:''}
+                ${canEdit?`<button class="btn small" onclick="openNoteModal('${kDay}')">📝 Nota</button>`:''}
+                ${canExp?`<button class="btn small" onclick="copyWhatsAppDay('${kDay}')">📲 WhatsApp</button>`:''}
               </div>
             </div>
           </div>
@@ -1523,8 +2033,11 @@ function renderSem() {
     currentWeekStart.setDate(currentWeekStart.getDate() - dow(currentWeekStart));
     renderSem();
   };
-  document.getElementById('sem-rot').onclick = () => rotarCajas(weekDays);
-  document.getElementById('sem-lock').onclick = () => {
+  const sr=document.getElementById('sem-rot');
+  if(sr) sr.onclick = () => rotarCajas(weekDays);
+  const sl=document.getElementById('sem-lock');
+  if(sl) sl.onclick = () => {
+    if(!hasPerm('editar_turnos'))return;
     pushUndo();
     S.locked = S.locked || {};
     if (allWkLocked) weekDays.forEach(d => delete S.locked[key(d)]);
@@ -1533,29 +2046,38 @@ function renderSem() {
     toast(allWkLocked ? 'Semana desbloqueada 🔓' : 'Semana bloqueada 🔒 (no se modificará al rotar)');
   };
 
-  // Setup interactions for all 7 day tables
-  weekDays.forEach(d => {
-    const wrapper = main.querySelector(`.sem-day-wrapper[data-k="${key(d)}"]`);
-    if (wrapper) {
-      wrapper.querySelectorAll('.turno-block[data-p]').forEach(b => {
-        b.onclick = () => openPerson(d, b.dataset.p);
-      });
-      setupDayTableInteractions(d, wrapper);
-    }
-  });
+  if (canEdit) {
+    weekDays.forEach(d => {
+      const wrapper = main.querySelector(`.sem-day-wrapper[data-k="${key(d)}"]`);
+      if (wrapper) {
+        wrapper.querySelectorAll('.turno-block[data-p]').forEach(b => {
+          b.onclick = () => openPerson(d, b.dataset.p);
+        });
+        setupDayTableInteractions(d, wrapper);
+      }
+    });
+  }
 }
 
 function renderCal(){
-  if(!S.people.length){main.innerHTML=`<div class="empty"><p>Todavía no hay personal cargado.</p><button class="btn primary" onclick="go('per')">Cargar personal</button></div>`;return}
+  if(!S.people.length){main.innerHTML=`<div class="empty"><p>Todavía no hay personal cargado.</p>${hasPerm('config')?`<button class="btn primary" onclick="go('per')">Cargar personal</button>`:''}</div>`;return}
   const days=monthDays();
   if(!selKey||!days.some(d=>key(d)===selKey))selKey=key(days.find(d=>key(d)===key(today))||days[0]);
   const pr=problems();
   const lh=lowHours();
   const rf=reglasFallidas();
   const mc=mismaCaja();
-  let h=`<div class="actions"><button class="btn primary" id="xls">Descargar Excel</button><button class="btn" id="rot">Rotar cajas</button><button class="btn" id="reset">Regenerar mes</button></div>`;
+  const canEdit=hasPerm('editar_turnos');
+  const canRot=hasPerm('rotar');
+  const canExp=hasPerm('exportar');
+  let h=`<div class="actions">
+    ${canExp?'<button class="btn primary" id="xls">Descargar Excel</button>':''}
+    ${canRot?'<button class="btn" id="rot">Rotar cajas</button>':''}
+    ${canEdit?'<button class="btn" id="vac-btn">✈️ Vacaciones</button>':''}
+    ${canRot?'<button class="btn" id="reset">Regenerar mes</button>':''}
+  </div>`;
   if(pr.length){
-    h+=`<div class="alert"><div><b>${pr.length} turno${pr.length>1?'s':''} sin cubrir este mes.</b> Tocá uno para ver cómo resolverlo.</div><div class="chips">${pr.map((p,i)=>`<button class="chip" data-pr="${i}">${dayLabel(p.d)} · ${SHN[p.sh]} −${p.falta}</button>`).join('')}</div></div>`;
+    h+=`<div class="alert"><div><b>${pr.length} turno${pr.length>1?'s':''} sin cubrir este mes.</b> ${canEdit?'Tocá uno para ver cómo resolverlo.':''}</div><div class="chips">${pr.map((p,i)=>`<button class="chip" data-pr="${i}">${dayLabel(p.d)} · ${SHN[p.sh]} −${p.falta}</button>`).join('')}</div></div>`;
   }
   if(lh.length){
     h+=`<div class="alert warn"><div><b>${lh.length} caso${lh.length>1?'s':''} de menos horas de las debidas este mes.</b> Tocá uno para ver ese día.</div><div class="chips">${lh.map((x,i)=>`<button class="chip warn" data-lh="${i}">${dayLabel(x.d)} · ${esc(x.p.name)} −${fmtMins(x.falta)}</button>`).join('')}</div></div>`;
@@ -1572,11 +2094,13 @@ function renderCal(){
   for(let d=new Date(start);d<=end;d.setDate(d.getDate()+1)){
     const inM=d.getMonth()===M;
     if(!inM){h+=`<div class="day out" aria-hidden="true"><span class="n">${d.getDate()}</span></div>`;continue}
-    const{c}=plan(d);const k=key(d);const dw=dow(d),w=S.week[dw];
+    const{rows,c}=plan(d);const k=key(d);const dw=dow(d),w=S.week[dw];
     const bad=(w.M && c.M<w.nM) || (w.T && c.T<w.nT);const mod=!!S.ov[k];const low=lowHourRows(d).length>0;
-    const isFer=!!(S.feriados&&S.feriados[k]); const hasNote=!!(S.notas&&S.notas[k]); const locked=isDayLocked(k);
+    const isFer=!!(S.feriados&&S.feriados[k]); const locked=isDayLocked(k);
+    const vacs=rows.filter(r=>r.st==='VAC');
     h+=`<button class="day${locked?' locked-day':''}${bad?' bad':''}${low?' lowh':''}${isFer?' feriado-day':''}${k===selKey?' sel':''}" data-k="${k}" aria-label="${dayLabel(d)}"><span class="n">${d.getDate()}<span style="display:inline-flex;align-items:center;gap:3px;">${locked?'<span title="Día bloqueado (no se modifica al rotar)" style="font-size:11px;line-height:1;">🔒</span>':''}${mod?'<i title="Con cambios"></i>':''}</span></span>
       ${isFer?`<span class="cov feriado-tag" title="Feriado: ${esc(S.feriados[k].name)}">★ ${esc(S.feriados[k].name)}</span>`:''}
+      ${vacs.length?`<span class="cov vac-tag" title="Vacaciones: ${vacs.map(v=>esc(v.p.name)).join(', ')}">✈️ ${vacs.map(v=>esc(v.p.name)).join(', ')}</span>`:''}
       ${w.M?`<span class="cov M${c.M<w.nM?' short':''}">M ${c.M}</span>`:''}
       ${w.T?`<span class="cov T${c.T<w.nT?' short':''}">T ${c.T}</span>`:''}
       ${low?'<span class="cov lowh-tag" title="Alguien con menos horas de las debidas">⏱</span>':''}
@@ -1585,14 +2109,16 @@ function renderCal(){
   h+=`</div><div id="detail"></div>`;
   main.innerHTML=h;
   main.querySelectorAll('.day[data-k]').forEach(b=>b.onclick=()=>{selKey=b.dataset.k;renderCal();document.getElementById('detail').scrollIntoView({behavior:'smooth',block:'start'})});
-  main.querySelectorAll('[data-pr]').forEach(b=>b.onclick=()=>{const p=pr[+b.dataset.pr];selKey=key(p.d);renderCal();openProps(p.d,p.sh)});
+  main.querySelectorAll('[data-pr]').forEach(b=>b.onclick=()=>{const p=pr[+b.dataset.pr];selKey=key(p.d);renderCal();if(canEdit)openProps(p.d,p.sh)});
   main.querySelectorAll('[data-lh]').forEach(b=>b.onclick=()=>{const x=lh[+b.dataset.lh];selKey=key(x.d);renderCal();document.getElementById('detail').scrollIntoView({behavior:'smooth',block:'start'})});
   main.querySelectorAll('[data-rgx]').forEach(b=>b.onclick=()=>{const x=rf[+b.dataset.rgx];selKey=key(x.d);renderCal();document.getElementById('detail').scrollIntoView({behavior:'smooth',block:'start'})});
   main.querySelectorAll('[data-mcx]').forEach(b=>b.onclick=()=>{const x=mc[+b.dataset.mcx];selKey=key(x.d);renderCal();document.getElementById('detail').scrollIntoView({behavior:'smooth',block:'start'})});
-  document.getElementById('rot').onclick=openRotarModal;
-  document.getElementById('xls').onclick=exportXlsx;
+  const rotBtn=document.getElementById('rot');if(rotBtn)rotBtn.onclick=openRotarModal;
+  const vacBtn=document.getElementById('vac-btn');if(vacBtn)vacBtn.onclick=openVacacionesModal;
+  const xlsBtn=document.getElementById('xls');if(xlsBtn)xlsBtn.onclick=exportXlsx;
   const rb=document.getElementById('reset');
-  rb.onclick=()=>{
+  if(rb) rb.onclick=()=>{
+    if(!hasPerm('rotar'))return;
     if(rb.dataset.arm){
       pushUndo();
       let kept=0;
@@ -1611,10 +2137,11 @@ function renderCal(){
   renderDetail();
 }
 
-function buildDayTableHTML(d, isExport = false) {
+function buildDayTableHTML(d, isExport = false, readOnly = false) {
   const{rows,c}=plan(d);const dw=dow(d),w=S.week[dw];
   const k=key(d);
   const isFer=!!(S.feriados&&S.feriados[k]);
+  const noInteract = isExport || readOnly;
   
   const hasShift=(sh,cj)=>rows.some(r=>r.st==='W'&&((r.sh===sh&&(+r.caja||1)===cj)||(r.x&&r.x.sh===sh&&(+r.x.caja||1)===cj)));
   const cell=(sh,cj)=>{
@@ -1632,14 +2159,14 @@ function buildDayTableHTML(d, isExport = false) {
       if(it.r.ac) notes.push("AT. CLIENTE");
       if(it.note) notes.push(it.note);
       const noteTxt = notes.join(" • ");
-      return `<div class="turno-block ${it.extra?'extra':''} ${it.r.ac?'ac-block':''}" data-p="${it.r.p.id}" data-is-ext="${it.isExtSlot?'1':'0'}" ${isExport?'style="pointer-events:none"':'draggable="true"'}>
+      return `<div class="turno-block ${it.extra?'extra':''} ${it.r.ac?'ac-block':''}" data-p="${it.r.p.id}" data-is-ext="${it.isExtSlot?'1':'0'}" ${noInteract?'style="pointer-events:none"':'draggable="true"'}>
             <b>${esc(it.r.p.name)}</b>
             <span class="time">${hh(it.ini)} A ${hh(it.fin)}</span>
             ${noteTxt?`<small style="${it.r.ac?'color:#4338ca;font-weight:700;':''}">${esc(noteTxt)}</small>`:''}
         </div>`;
     }).join('');
     
-    if(!isExport) {
+    if(!noInteract) {
       if(items.length === 0) {
           htmlContent = `<div style="display:flex; justify-content:center; align-items:center; min-height:48px;"><div class="add-circle-btn" data-add-sh="${sh}" data-add-cj="${cj}">+</div></div>`;
       } else {
@@ -1672,7 +2199,7 @@ function buildDayTableHTML(d, isExport = false) {
   if(isFer) notesHtml += `<div class="footer-row"><span class="footer-label" style="background:#fef08a;color:#854d0e">★ FERIADO</span> <span class="footer-text" style="color:#b45309">${esc(S.feriados[k].name)}</span></div>`;
   if(fr.length) notesHtml += `<div class="footer-row"><span class="footer-label">FRANCO</span> <span class="footer-text">${fr.map(r=>esc(r.p.name)).join(', ')}</span></div>`;
   if(au.length) notesHtml += `<div class="footer-row"><span class="footer-label" style="background:#fecaca;color:#991b1b">AUSENTE</span> <span class="footer-text">${au.map(r=>esc(r.p.name)).join(', ')}</span></div>`;
-  if(vac.length) notesHtml += `<div class="footer-row"><span class="footer-label" style="background:#bae6fd;color:#0369a1">VACACIONES</span> <span class="footer-text">${vac.map(r=>esc(r.p.name)).join(', ')}</span></div>`;
+  if(vac.length) notesHtml += `<div class="footer-row"><span class="footer-label" style="background:#bae6fd;color:#0369a1">VACACIONES</span> <span class="footer-text">${vac.map(r=>`${esc(r.p.name)} ${esc(r.vacLabel||'Licencia anual')}`).join(', ')}</span></div>`;
   if(med.length) notesHtml += `<div class="footer-row"><span class="footer-label" style="background:#fed7aa;color:#c2410c">LIC. MÉDICA</span> <span class="footer-text">${med.map(r=>esc(r.p.name)).join(', ')}</span></div>`;
   if(est.length) notesHtml += `<div class="footer-row"><span class="footer-label" style="background:#fef08a;color:#854d0e">DÍA ESTUDIO</span> <span class="footer-text">${est.map(r=>esc(r.p.name)).join(', ')}</span></div>`;
   
@@ -1750,7 +2277,7 @@ function copyWhatsAppDay(k) {
   if (au.length) txt += "🚫 *AUSENTE*: " + au.map(r => r.p.name).join(', ') + "\n";
 
   const vac = rows.filter(r => r.st === 'VAC');
-  if (vac.length) txt += "✈️ *VACACIONES*: " + vac.map(r => r.p.name).join(', ') + "\n";
+  if (vac.length) txt += "✈️ *VACACIONES*: " + vac.map(r => `${r.p.name} ${r.vacLabel || 'Licencia anual'}`).join(', ') + "\n";
 
   const med = rows.filter(r => r.st === 'MED');
   if (med.length) txt += "🩺 *MÉDICA*: " + med.map(r => r.p.name).join(', ') + "\n";
@@ -1767,22 +2294,26 @@ function renderDetail(){
   const k=key(d);
   const isFer=!!(S.feriados&&S.feriados[k]);
   const locked=isDayLocked(k);
+  const canEdit=hasPerm('editar_turnos');
+  const canExp=hasPerm('exportar');
   el.innerHTML=`
       <div style="padding: 16px 0 10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <span style="font-weight:700; font-size: 15px; color: var(--accent);">Vista Previa (Tocá para editar o arrastrá para mover)</span>
+          <span style="font-weight:700; font-size: 15px; color: var(--accent);">${canEdit?'Vista Previa (Tocá para editar o arrastrá para mover)':'Vista Previa'}</span>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button class="btn small ${locked?'primary':''}" onclick="toggleLockDay('${k}')">${locked?'🔓 Día bloqueado':'🔒 Bloquear día'}</button>
-            <button class="btn small" onclick="openNoteModal('${k}')">📝 Nota</button>
-            <button class="btn small" onclick="openFeriadoModal('${k}')">${isFer?'★ Editar Feriado':'+ Feriado'}</button>
-            <button class="btn small" onclick="copyWhatsAppDay('${k}')">📲 WhatsApp</button>
-            <button class="btn small" onclick="window.print()">🖨️ Imprimir</button>
-            <button class="btn primary small" onclick="downloadSingleImage('${k}')">Descargar Imagen</button>
+            ${canEdit?`<button class="btn small ${locked?'primary':''}" onclick="toggleLockDay('${k}')">${locked?'🔓 Día bloqueado':'🔒 Bloquear día'}</button>`:''}
+            ${canEdit?`<button class="btn small" onclick="openNoteModal('${k}')">📝 Nota</button>`:''}
+            ${canEdit?`<button class="btn small" onclick="openFeriadoModal('${k}')">${isFer?'★ Editar Feriado':'+ Feriado'}</button>`:''}
+            ${canExp?`<button class="btn small" onclick="copyWhatsAppDay('${k}')">📲 WhatsApp</button>`:''}
+            ${canExp?`<button class="btn small" onclick="window.print()">🖨️ Imprimir</button>`:''}
+            ${canExp?`<button class="btn primary small" onclick="downloadSingleImage('${k}')">Descargar Imagen</button>`:''}
           </div>
       </div>
-      ${buildDayTableHTML(d, false)}
+      ${buildDayTableHTML(d, false, !canEdit)}
   `;
-  el.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>openPerson(d,b.dataset.p));
-  setupDayTableInteractions(d, el);
+  if (canEdit) {
+    el.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>openPerson(d,b.dataset.p));
+    setupDayTableInteractions(d, el);
+  }
 }
 
 function renderImgExport(){
@@ -2340,6 +2871,7 @@ function renderPer(){
     if(S.rot) Object.values(S.rot).forEach(r=>delete r[id]);
     (S.restr||[]).forEach(g=>{ g.personas = (g.personas||[]).filter(x=>x!==id); });
     (S.alt||[]).forEach(g=>{ g.personas = (g.personas||[]).filter(x=>x!==id); });
+    S.vacaciones = (S.vacaciones||[]).filter(v=>v.pid!==id);
     commit();
   });
   document.getElementById('add').onclick=()=>{
@@ -2358,6 +2890,7 @@ function close(){layer.innerHTML=''}
 function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2600)}
 
 function openAddPersonToCell(d, targetCj, targetSh) {
+  if(!hasPerm('editar_turnos')){toast('Sin permiso para editar turnos');return}
   const dw = dow(d), w = S.week[dw];
   const { rows } = plan(d);
   const defaultIni = targetSh === 'M' ? w.hM[0] : w.hT[0];
@@ -2626,6 +3159,7 @@ function setupDayTableInteractions(d, el) {
 }
 
 function openPerson(d,pid){
+  if(!hasPerm('editar_turnos')){toast('Sin permiso para editar turnos');return}
   const{rows}=plan(d);const r=rows.find(x=>x.p.id===pid);const p=r.p;const dw=dow(d),w=S.week[dw];
   const opt=(v,l,s)=>`<option value="${v}"${String(s)===String(v)?' selected':''}>${l}</option>`;
   const cajas=Array.from({length:S.cajas},(_,i)=>opt(i+1,'Caja '+(i+1),r.caja||p.caja||1)).join('');
@@ -2714,6 +3248,7 @@ function openPerson(d,pid){
 }
 
 function openProps(d,sh,lead){
+  if(!hasPerm('editar_turnos')){toast('Sin permiso para editar turnos');return}
   const{c}=plan(d);const dw=dow(d),w=S.week[dw];
   if(!w[sh] || c[sh]>=w['n'+sh]){close();toast(`Turno ${SHN[sh].toLowerCase()} cubierto`);return}
   const ps=proposals(d,sh);
@@ -2795,7 +3330,7 @@ function exportWeekXlsx(mon) {
     if (fr.length) notes.push('FRANCO: ' + fr.join(', '));
     const au = rows.filter(r => r.st === 'A').map(r => r.p.name.toUpperCase());
     if (au.length) notes.push('AUSENTE: ' + au.join(', '));
-    const vac = rows.filter(r => r.st === 'VAC').map(r => r.p.name.toUpperCase());
+    const vac = rows.filter(r => r.st === 'VAC').map(r => `${r.p.name.toUpperCase()} ${(r.vacLabel||'LICENCIA ANUAL').toUpperCase()}`);
     if (vac.length) notes.push('VACACIONES: ' + vac.join(', '));
     const med = rows.filter(r => r.st === 'MED').map(r => r.p.name.toUpperCase());
     if (med.length) notes.push('LIC. MÉDICA: ' + med.join(', '));
@@ -2887,7 +3422,7 @@ ${hh(r.ini)}-${hh(r.fin)}${r.x?`
       if(S.notas && S.notas[kDay]) notes.push(`NOTA: ${S.notas[kDay].toUpperCase()}`);
       const fr=rows.filter(r=>r.st==='F').map(r=>r.p.name.toUpperCase());if(fr.length)notes.push('FRANCO: '+fr.join(', '));
       const au=rows.filter(r=>r.st==='A').map(r=>r.p.name.toUpperCase());if(au.length)notes.push('AUSENTE: '+au.join(', '));
-      const vac=rows.filter(r=>r.st==='VAC').map(r=>r.p.name.toUpperCase());if(vac.length)notes.push('VACACIONES: '+vac.join(', '));
+      const vac=rows.filter(r=>r.st==='VAC').map(r=>`${r.p.name.toUpperCase()} ${(r.vacLabel||'LICENCIA ANUAL').toUpperCase()}`);if(vac.length)notes.push('VACACIONES: '+vac.join(', '));
       const med=rows.filter(r=>r.st==='MED').map(r=>r.p.name.toUpperCase());if(med.length)notes.push('LIC. MÉDICA: '+med.join(', '));
       const est=rows.filter(r=>r.st==='EST').map(r=>r.p.name.toUpperCase());if(est.length)notes.push('DÍA ESTUDIO: '+est.join(', '));
       rows.filter(r=>r.st==='W'&&r.ac).forEach(r=>notes.push(`${r.p.name.toUpperCase()} ${SHN[r.sh].toUpperCase()} ${hh(r.ini)} A ${hh(r.fin)} (CAJA ${r.caja} - AT. CLIENTE)`));
@@ -2933,7 +3468,10 @@ ${hh(r.ini)}-${hh(r.fin)}${r.x?`
   toast('Excel descargado');
 }
 
-window.go=v=>{view=v;render()};
+window.go=v=>{
+  if(!hasPerm(VIEW_PERM[v])){toast('No tenés permiso para ver esa sección');return}
+  view=v;render();
+};
 document.getElementById('tab-cal').onclick=()=>go('cal');
 document.getElementById('tab-sem').onclick=()=>go('sem');
 document.getElementById('tab-day').onclick=()=>go('day');
@@ -2942,6 +3480,34 @@ document.getElementById('tab-rep').onclick=()=>go('rep');
 document.getElementById('tab-box').onclick=()=>go('box');
 document.getElementById('tab-img').onclick=()=>go('img');
 
+document.getElementById('btn-users').onclick=openUsersModal;
+document.getElementById('btn-logout').onclick=()=>{
+  currentUser=null;
+  clearSession();
+  updateAuthUI();
+  toast('Sesión cerrada');
+};
+document.getElementById('login-form').onsubmit=e=>{
+  e.preventDefault();
+  ensureMasterUser(S);
+  const u=document.getElementById('login-user').value.trim();
+  const p=document.getElementById('login-pass').value;
+  const rem=document.getElementById('login-rem').checked;
+  const errEl=document.getElementById('login-err');
+  const h=hashPassword(p);
+  const found=(S.users||[]).find(x=>x.username.toLowerCase()===u.toLowerCase()&&x.passHash===h);
+  if(!found){
+    errEl.textContent='Usuario o contraseña incorrectos.';
+    return;
+  }
+  errEl.textContent='';
+  currentUser=found;
+  saveSession(found,rem);
+  document.getElementById('login-pass').value='';
+  updateAuthUI();
+  render();
+};
+
 document.getElementById('btn-undo').onclick=undo;
 document.getElementById('btn-backup').onclick=openBackupSheet;
 document.getElementById('btn-today').onclick=()=>{
@@ -2949,7 +3515,7 @@ document.getElementById('btn-today').onclick=()=>{
   Y=n.getFullYear();
   M=n.getMonth();
   selKey=key(n);
-  commit();
+  render();
   toast('Mostrando fecha actual');
 };
 
@@ -2957,13 +3523,24 @@ document.getElementById('prev').onclick=()=>{M--;if(M<0){M=11;Y--}selKey=null;re
 document.getElementById('next').onclick=()=>{M++;if(M>11){M=0;Y++}selKey=null;render()};
 
 document.addEventListener('keydown', e => {
+  if (!currentUser) return;
   if (e.key === 'Escape') close();
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    if (!hasPerm('respaldo') || !canMutateAny()) return;
     if (e.shiftKey) { e.preventDefault(); redo(); }
     else { e.preventDefault(); undo(); }
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+    if (!hasPerm('respaldo') || !canMutateAny()) return;
     e.preventDefault(); redo();
   }
+});
+
+window.addEventListener('pagehide', () => {
+  try {
+    if (localStorage.getItem(PENDING_KEY) === '1' && isCloudReady && turnosRef) {
+      flushCloudSave();
+    }
+  } catch (e) {}
 });
 
 loadLocal();render();initFirebase();
