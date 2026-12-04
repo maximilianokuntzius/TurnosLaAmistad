@@ -1,7 +1,7 @@
 # Turnos La Amistad — Mapa del Código (CODE_INDEX)
 
 > **Propósito:** Mapa de referencia rápida para no tener que leer todo `public/index.html` (~3550 líneas) en cada cambio.
-> **Última versión documentada:** `v50` (ver `APP_VERSION` y `.ver-badge` en `public/index.html`).
+> **Última versión documentada:** `v51` (ver `APP_VERSION` y `.ver-badge` en `public/index.html`).
 
 ---
 
@@ -32,7 +32,9 @@ Definido en `DEFAULT_STATE` (`public/index.html:545-583`) y normalizado en `norm
 | `cajas` | `number` | Cantidad total de cajas (default `7`) |
 | `prio` | `number[]` | Prioridad de cajas de mayor a menor (ej. `[5,4,3,1,2,6]`) |
 | `cajasAC` | `number[]` | Cajas de Atención al Cliente (ej. `[7]`) |
+| `corrDias` | `number[]` (7) | Mínimo de cajas correlativas requeridas por día de semana (`0..6`: Lun..Dom) |
 | `rot` | `{ [YYYY-MM-DD]: { [pid]: caja } }` | Asignaciones generadas por `rotarCajas()` |
+| `rotExt` | `{ [YYYY-MM-DD]: { [pid]: { ini, fin } } }` | Extensiones automáticas de horas extras (<8h/día) para rellenar huecos correlativos al rotar |
 | `ov` | `{ [YYYY-MM-DD]: { [pid]: overrideObj } }` | Modificaciones manuales por día y persona |
 | `locked` | `{ [YYYY-MM-DD]: true }` | Días bloqueados (no se modifican en `rotarCajas()` ni `#reset`) |
 | `vacaciones` | `Array<Vac>` | `{ id, pid, desde: 'YYYY-MM-DD', hasta: 'YYYY-MM-DD', label: 'Licencia anual' }` |
@@ -71,16 +73,16 @@ Definido en `DEFAULT_STATE` (`public/index.html:545-583`) y normalizado en `norm
 | Undo / Redo y Helpers Tiempo/Extras | `786–975` | `pushUndo`, `undo`, `redo`, `calcExtraMins`, `isExtra`, `computeOvertimeStats` |
 | Motor de Planificación | `977–1123` | `altCaja`, `cajasOrden`, `freeSlot`, `count`, `getVacacionFor`, `plan`, `setOv`, `proposals`, `monthDays` |
 | Correlatividad y Reglas | `1125–1200` | `isCajaCorrelativa`, `occOf`, `reglaFallas`, `mismaCaja`, `reglasFallidas` |
-| Rotación de Cajas (Mes/Semana/Fecha) | `1201–1485` | `openRotarModal(presetDays)`, `rotarCajas(customDays, allowMod)` (respeta `S.locked`, protege `S.ov` manual salvo casilla `#rot-allow-mod`, reconstruye `last`/`uso`) |
-| Validaciones y Persistencia/Backup | `1466–1628` | `lowHourRows`, `problems`, `flushCloudSave`, `save`, `loadLocal`, `commit`, `exportBackupJSON`, `importBackupJSON`, `openBackupSheet` |
-| Modales: Usuarios, Vacaciones, Bloqueo, Notas, Feriados | `1629–1920` | `openUsersModal`, `openVacacionesModal`, `isDayLocked`, `toggleLockDay`, `openNoteModal`, `openFeriadoModal` |
-| Vistas: Render, Semana, Calendario | `1921–2138` | `VIEW_PERM`, `render`, `renderSem`, `renderCal` |
-| Tabla Diaria, WhatsApp, Detalle | `2140–2318` | `buildDayTableHTML`, `copyWhatsAppDay`, `renderDetail` |
-| Vistas: Export Img, Hs Extras, Estadísticas | `2319–2566` | `renderImgExport`, `renderRep`, `renderBox`, `downloadSingleImage`, `downloadRangeImage` |
-| Config Días y Personal | `2567–2885` | `renderDay`, `renderPer` (acordeones, excepciones, reglas, cascada de borrado) |
-| Modales de Turno y Drag & Drop | `2887–3267` | `sheet`, `close`, `toast`, `openAddPersonToCell`, `setupDayTableInteractions`, `openPerson`, `openProps` |
-| Exportación Excel (XLSX) | `3269–3469` | `exportWeekXlsx`, `exportXlsx` |
-| Eventos Globales y Arranque | `3471–3548` | `window.go`, `#login-form`, `#btn-users`, `#btn-logout`, `#btn-today`, `keydown`, `pagehide`, `loadLocal();render();initFirebase()` |
+| Rotación de Cajas (Mes/Semana/Fecha) | `1201–1640` | `openRotarModal(presetDays)`, `rotarCajas(customDays, allowMod)` (`S.locked`, `S.ov` protegido salvo `#rot-allow-mod`, `S.corrDias`, reparto equitativo `<8h/día` en `S.rotExt`) |
+| Validaciones y Persistencia/Backup | `1641–1800` | `lowHourRows`, `problems`, `flushCloudSave`, `save`, `loadLocal`, `commit`, `exportBackupJSON`, `importBackupJSON`, `openBackupSheet` |
+| Modales: Usuarios, Vacaciones, Bloqueo, Notas, Feriados | `1801–2095` | `openUsersModal`, `openVacacionesModal`, `isDayLocked`, `toggleLockDay`, `openNoteModal`, `openFeriadoModal` |
+| Vistas: Render, Semana, Calendario | `2096–2315` | `VIEW_PERM`, `render`, `renderSem`, `renderCal` |
+| Tabla Diaria, WhatsApp, Detalle | `2316–2495` | `buildDayTableHTML`, `copyWhatsAppDay`, `renderDetail` |
+| Vistas: Export Img, Hs Extras, Estadísticas | `2496–2740` | `renderImgExport`, `renderRep`, `renderBox`, `downloadSingleImage`, `downloadRangeImage` |
+| Config Días y Personal | `2741–3080` | `renderDay`, `renderPer` (`S.corrDias` por día, acordeones, excepciones, reglas, cascada de borrado) |
+| Modales de Turno y Drag & Drop | `3081–3463` | `sheet`, `close`, `toast`, `openAddPersonToCell`, `setupDayTableInteractions`, `openPerson`, `openProps` |
+| Exportación Excel (XLSX) | `3464–3665` | `exportWeekXlsx`, `exportXlsx` |
+| Eventos Globales y Arranque | `3666–3745` | `window.go`, `#login-form`, `#btn-users`, `#btn-logout`, `#btn-today`, `keydown`, `pagehide`, `loadLocal();render();initFirebase()` |
 
 ---
 

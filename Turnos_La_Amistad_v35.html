@@ -406,7 +406,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
 
 <div id="auth-screen" class="auth-screen" hidden>
   <form class="auth-card" id="login-form" autocomplete="on">
-    <h2><span>Turnos La Amistad</span><span class="ver-badge">v50</span></h2>
+    <h2><span>Turnos La Amistad</span><span class="ver-badge">v51</span></h2>
     <p style="margin:0;color:var(--muted);font-size:13.5px;">Ingresá con tu usuario y contraseña para continuar.</p>
     <label>Usuario<input type="text" id="login-user" autocomplete="username" placeholder="Ej: maxi" required></label>
     <label>Contraseña<input type="password" id="login-pass" autocomplete="current-password" placeholder="Contraseña" required></label>
@@ -423,7 +423,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
   <div class="brand">
     <div class="brand-left">
       <h1>Turnos La Amistad</h1>
-      <span class="ver-badge">v50</span>
+      <span class="ver-badge">v51</span>
     </div>
     <div class="brand-right">
       <span class="user-pill" id="user-pill" hidden></span>
@@ -474,7 +474,7 @@ const firebaseConfig = {
   measurementId: "G-N8S5W22WMY"
 };
 
-const APP_VERSION = 'v50';
+const APP_VERSION = 'v51';
 const SESSION_KEY = 'turnos-amistad-session';
 const PENDING_KEY = 'turnos-amistad-pending';
 
@@ -558,7 +558,9 @@ const DEFAULT_STATE = {
   cajas:7,
   prio:[5,4,3,1,2,6],
   cajasAC:[7],
+  corrDias:[0,0,0,0,0,0,0],
   rot:{},
+  rotExt:{},
   alt:[],
   restr:[],
   reglas:[
@@ -611,7 +613,9 @@ function normalizeState(raw, isFresh = false) {
     prio: Array.isArray(src.prio) ? src.prio : (isFresh ? base.prio : []),
     cajasAC: Array.isArray(src.cajasAC) ? src.cajasAC : (isFresh ? base.cajasAC : []),
     week: Array.isArray(src.week) && src.week.length === 7 ? src.week : base.week,
+    corrDias: Array.isArray(src.corrDias) && src.corrDias.length === 7 ? src.corrDias.map(n => +n || 0) : [0,0,0,0,0,0,0],
     rot: (src.rot && typeof src.rot === 'object') ? src.rot : {},
+    rotExt: (src.rotExt && typeof src.rotExt === 'object') ? src.rotExt : {},
     ov: (src.ov && typeof src.ov === 'object') ? src.ov : {},
     feriados: (src.feriados && typeof src.feriados === 'object') ? src.feriados : {},
     notas: (src.notas && typeof src.notas === 'object') ? src.notas : {},
@@ -1044,6 +1048,12 @@ function plan(d){
         const al=(S.alt||[]).find(g=>altCaja(g,p.id,d)!=null);
         if(al){a.caja=altCaja(al,p.id,d);a.pat=true;a.ac=(S.cajasAC||[]).includes(+a.caja)}
       }
+      const rotExt=(S.rotExt&&S.rotExt[k]&&S.rotExt[k][p.id])||null;
+      if(rotExt&&a.st==='W'){
+        if(rotExt.ini)a.ini=rotExt.ini;
+        if(rotExt.fin)a.fin=rotExt.fin;
+        a.autoCorr=true;
+      }
     }
     a.p=p;
     if(a.ac === undefined) a.ac = !!p.isAC;
@@ -1189,10 +1199,17 @@ function reglasFallidas(){
   const out=[];
   monthDays().forEach(d=>{
     const occ=occOf(plan(d).rows);
+    const dw=dow(d),w=S.week[dw];
     (S.reglas||[]).forEach(g=>{
-      const f=reglaFallas(g,occ,dow(d));
+      const f=reglaFallas(g,occ,dw);
       if(f.length)out.push({d,g,f,txt:'Caja '+f.join(g.modo==='alguna'?' o ':', ')});
     });
+    const reqCorr=+(S.corrDias&&S.corrDias[dw])||0;
+    if(reqCorr>0&&w&&w.M&&w.T){
+      let corrHave=0;
+      for(let cj=1;cj<=S.cajas;cj++)if(isCajaCorrelativa(occ.rows||[],cj))corrHave++;
+      if(corrHave<reqCorr)out.push({d,f:[],txt:`Faltan correlativas (${corrHave}/${reqCorr})`});
+    }
   });
   return out;
 }
@@ -1353,25 +1370,43 @@ async function rotarCajas(customDays, allowMod = false){
 
   pushUndo();
   S.rot=S.rot||{};
+  S.rotExt=S.rotExt||{};
   const activeKeys=new Set(activeDays.map(d=>key(d)));
-  activeKeys.forEach(k=>delete S.rot[k]);
+  activeKeys.forEach(k=>{delete S.rot[k];delete S.rotExt[k];});
 
   const firstTarget=activeDays[0];
   const lastTarget=activeDays[activeDays.length-1];
   const refStart=new Date(firstTarget.getFullYear(),firstTarget.getMonth(),1,12,0,0);
   const seedBase=new Date(refStart);seedBase.setDate(seedBase.getDate()-1);
+  const minsToHH=m=>`${pad(Math.floor(((m%1440)+1440)%1440/60))}:${pad(((m%60)+60)%60)}`;
 
-  const last={},uso={};
+  const last={},uso={},extraUso={};
   plan(seedBase).rows.forEach(r=>{if(r.st==='W'&&r.caja)last[r.p.id]=[+r.caja]});
-  const addHist=rows=>{
+  // Incluir horas extras ya fijadas/bloqueadas en días del mes posteriores al rango activo
+  monthDays().forEach(md=>{
+    const mk=key(md);
+    if(md<=lastTarget||activeKeys.has(mk))return;
+    const dwM=dow(md),wM=S.week[dwM],ferM=!!(S.feriados&&S.feriados[mk]);
+    plan(md).rows.forEach(r=>{
+      if(r.st==='W')extraUso[r.p.id]=(extraUso[r.p.id]||0)+calcExtraMins(r,r.p,wM,dwM,ferM);
+    });
+  });
+  const addHist=(d,rows)=>{
+    const dwD=dow(d),wD=S.week[dwD],ferD=!!(S.feriados&&S.feriados[key(d)]);
     rows.forEach(r=>{
       if(r.st==='W'&&r.caja){
         const c=+r.caja;
         last[r.p.id]=[c,...(last[r.p.id]||[])].slice(0,3);
         uso[r.p.id]=uso[r.p.id]||{};
         uso[r.p.id][c]=(uso[r.p.id][c]||0)+1;
+        extraUso[r.p.id]=(extraUso[r.p.id]||0)+calcExtraMins(r,r.p,wD,dwD,ferD);
       }
     });
+  };
+  const rowCapLeft=r=>{
+    if(!r||r.st!=='W'||r.mod||r.auto||r.x||(r.sh!=='M'&&r.sh!=='T'))return 0;
+    const wk=diffMins(r.ini,r.fin);
+    return wk<480?(480-wk):0;
   };
   const todas=Array.from({length:S.cajas},(_,i)=>i+1);
   const acC=(S.cajasAC||[]).filter(c=>c>=1&&c<=S.cajas);
@@ -1400,9 +1435,9 @@ async function rotarCajas(customDays, allowMod = false){
   let iDone = 0;
   for(let cur=new Date(refStart); cur<=lastTarget; cur.setDate(cur.getDate()+1)){
     const d=new Date(cur);
-    const k=key(d),dw=dow(d);
+    const k=key(d),dw=dow(d),wDay=S.week[dw];
     if(!activeKeys.has(k)){
-      addHist(plan(d).rows);
+      addHist(d,plan(d).rows);
       continue;
     }
 
@@ -1416,18 +1451,19 @@ async function rotarCajas(customDays, allowMod = false){
     await new Promise(r => setTimeout(r, 6));
 
     const rows=plan(d).rows;
+    const reqCorr=+(S.corrDias&&S.corrDias[dw])||0;
     const mov=rows.filter(r=>r.st==='W'&&(allowMod||!r.mod)&&!r.auto&&(!r.x||r.x.pat)&&(!r.pat||r.patRot)&&(r.sh==='M'||r.sh==='T')&&r.p.shift!=='V'&&!r.p.noRota);
     if(mov.length){
       const fixed=[];
       rows.forEach(r=>{
         if(r.st!=='W'||!r.sh||r.auto)return;
-        if(!mov.includes(r))fixed.push({c:+r.caja||1,sh:r.sh,a:mins(r.ini),b:mins(r.fin)});
-        if(r.x)fixed.push({c:+r.x.caja||1,sh:r.x.sh,a:mins(r.x.ini),b:mins(r.x.fin)});
+        if(!mov.includes(r))fixed.push({c:+r.caja||1,sh:r.sh,a:mins(r.ini),b:mins(r.fin),cap:rowCapLeft(r),pid:r.p.id});
+        if(r.x)fixed.push({c:+r.x.caja||1,sh:r.x.sh,a:mins(r.x.ini),b:mins(r.x.fin),cap:0,pid:r.p.id});
       });
       const ev=asg=>{
         let sc=0;
         const it=fixed.slice();
-        mov.forEach(r=>it.push({c:asg[r.p.id],sh:r.sh,a:mins(r.ini),b:mins(r.fin)}));
+        mov.forEach(r=>it.push({c:asg[r.p.id],sh:r.sh,a:mins(r.ini),b:mins(r.fin),cap:rowCapLeft(r),pid:r.p.id}));
         for(let i=0;i<it.length;i++)for(let j=i+1;j<it.length;j++)
           if(it[i].c===it[j].c&&it[i].sh===it[j].sh&&it[i].a<it[j].b&&it[j].a<it[i].b)sc+=2000;
         // Penalizar solo cuando hay solapamiento real de horario con persona fija
@@ -1437,6 +1473,32 @@ async function rotarCajas(customDays, allowMod = false){
         const occ = { m: new Set(), t: new Set(), rows: it.map(x => ({ st: 'W', sh: x.sh, c: x.c, a: x.a, b: x.b })) };
         it.forEach(x => (x.sh === 'M' ? occ.m : occ.t).add(x.c));
         (S.reglas||[]).forEach(g=>{const f=reglaFallas(g,occ,dw);sc+=1000*(g.modo==='alguna'?(f.length?1:0):f.length)});
+        if(reqCorr>0&&wDay&&wDay.M&&wDay.T){
+          let corrNow=0;
+          const bridgeable=[];
+          for(let cj=1;cj<=S.cajas;cj++){
+            if(isCajaCorrelativa(occ.rows,cj)){corrNow++;continue;}
+            let maxEndM=-1,minStartT=Infinity;
+            it.forEach(x=>{if(x.c===cj){if(x.sh==='M'&&x.b>maxEndM)maxEndM=x.b;if(x.sh==='T'&&x.a<minStartT)minStartT=x.a;}});
+            if(maxEndM!==-1&&minStartT!==Infinity&&maxEndM<minStartT){
+              const gap=minStartT-maxEndM;
+              let bestMG=0,bestTG=0,minExt=Infinity;
+              it.forEach(x=>{
+                if(x.c!==cj||!x.cap)return;
+                if(x.sh==='M'&&x.b+x.cap>maxEndM){bestMG=Math.max(bestMG,x.b+x.cap-maxEndM);minExt=Math.min(minExt,extraUso[x.pid]||0);}
+                if(x.sh==='T'&&x.a-x.cap<minStartT){bestTG=Math.max(bestTG,minStartT-(x.a-x.cap));minExt=Math.min(minExt,extraUso[x.pid]||0);}
+              });
+              if(bestMG+bestTG>=gap)bridgeable.push({gap,minExt:minExt===Infinity?0:minExt});
+            }
+          }
+          if(corrNow<reqCorr){
+            const miss=reqCorr-corrNow;
+            bridgeable.sort((a,b)=>a.minExt-b.minExt||a.gap-b.gap);
+            const usedBridge=Math.min(miss,bridgeable.length);
+            for(let bi=0;bi<usedBridge;bi++)sc+=150+Math.round(bridgeable[bi].gap/2)+Math.round(bridgeable[bi].minExt/15);
+            sc+=1500*(miss-usedBridge);
+          }
+        }
         mov.forEach(r=>{
           const h=last[r.p.id]||[],c=asg[r.p.id];
           if(h[0]===c)sc+=30;if(h[1]===c)sc+=12;if(h[2]===c)sc+=6;
@@ -1446,7 +1508,7 @@ async function rotarCajas(customDays, allowMod = false){
         return sc;
       };
       let best=null,bestSc=Infinity;
-      for(let t=0;t<35&&bestSc>0;t++){
+      for(let t=0;t<35;t++){
         const asg={};
         mov.forEach(r=>{const c=cand(r.p);asg[r.p.id]=c[Math.floor(Math.random()*c.length)]});
         let sc=ev(asg);
@@ -1474,7 +1536,95 @@ async function rotarCajas(customDays, allowMod = false){
         }
       });
     }
-    addHist(plan(d).rows);
+
+    // Si faltan cajas correlativas (reglas o mínimo diario), rellenar huecos con extras (<8h/día) priorizando menos extras mensuales
+    if(wDay&&wDay.M&&wDay.T){
+      const curRows=plan(d).rows;
+      const getBridgeInfo=cj=>{
+        if(isCajaCorrelativa(curRows,cj))return null;
+        let maxEndM=-1,minStartT=Infinity;
+        curRows.forEach(r=>{
+          if(r.st!=='W')return;
+          const c=+r.caja||1;
+          if(r.sh==='M'&&c===cj)maxEndM=Math.max(maxEndM,mins(r.fin));
+          if(r.x&&r.x.sh==='M'&&+(r.x.caja||1)===cj)maxEndM=Math.max(maxEndM,mins(r.x.fin));
+          if(r.sh==='T'&&c===cj)minStartT=Math.min(minStartT,mins(r.ini));
+          if(r.x&&r.x.sh==='T'&&+(r.x.caja||1)===cj)minStartT=Math.min(minStartT,mins(r.x.ini));
+        });
+        if(maxEndM===-1||minStartT===Infinity||maxEndM>=minStartT)return null;
+        const gap=minStartT-maxEndM;
+        const mCands=curRows.filter(r=>r.sh==='M'&&(+r.caja||1)===cj&&rowCapLeft(r)>0&&(mins(r.fin)+rowCapLeft(r))>maxEndM)
+          .sort((a,b)=>(maxEndM-mins(a.fin))-(maxEndM-mins(b.fin))||(extraUso[a.p.id]||0)-(extraUso[b.p.id]||0));
+        const tCands=curRows.filter(r=>r.sh==='T'&&(+r.caja||1)===cj&&rowCapLeft(r)>0&&(mins(r.ini)-rowCapLeft(r))<minStartT)
+          .sort((a,b)=>(mins(a.ini)-minStartT)-(mins(b.ini)-minStartT)||(extraUso[a.p.id]||0)-(extraUso[b.p.id]||0));
+        const bestM=mCands[0]||null, bestT=tCands[0]||null;
+        const mGain=bestM?(mins(bestM.fin)+rowCapLeft(bestM))-maxEndM:0;
+        const tGain=bestT?minStartT-(mins(bestT.ini)-rowCapLeft(bestT)):0;
+        if(mGain+tGain<gap)return null;
+        const mExt=bestM?(extraUso[bestM.p.id]||0):Infinity;
+        const tExt=bestT?(extraUso[bestT.p.id]||0):Infinity;
+        return{cj,gap,maxEndM,minStartT,bestM,bestT,mGain,tGain,minExt:Math.min(mExt,tExt)};
+      };
+      const applyBridge=info=>{
+        const{gap,maxEndM,minStartT,bestM,bestT,mGain,tGain}=info;
+        S.rotExt[k]=S.rotExt[k]||{};
+        const mFirst=!bestT||(bestM&&(extraUso[bestM.p.id]||0)<=(extraUso[bestT.p.id]||0));
+        if(mFirst&&bestM){
+          const takeM=Math.min(gap,mGain);
+          const splitM=maxEndM+takeM;
+          const newFin=minsToHH(splitM);
+          bestM.fin=newFin;
+          S.rotExt[k][bestM.p.id]={ini:bestM.ini,fin:newFin};
+          const rem=gap-takeM;
+          if(rem>0&&bestT){
+            const newIni=minsToHH(minStartT-rem);
+            bestT.ini=newIni;
+            S.rotExt[k][bestT.p.id]={ini:newIni,fin:bestT.fin};
+          }
+        }else if(bestT){
+          const takeT=Math.min(gap,tGain);
+          const newIni=minsToHH(minStartT-takeT);
+          bestT.ini=newIni;
+          S.rotExt[k][bestT.p.id]={ini:newIni,fin:bestT.fin};
+          const rem=gap-takeT;
+          if(rem>0&&bestM){
+            const newFin=minsToHH(maxEndM+rem);
+            bestM.fin=newFin;
+            S.rotExt[k][bestM.p.id]={ini:bestM.ini,fin:newFin};
+          }
+        }
+      };
+
+      // 1. Intentar cumplir reglas específicas de cajas que fallen por hueco
+      (S.reglas||[]).forEach(g=>{
+        const fail=reglaFallas(g,occOf(curRows),dw);
+        if(!fail.length)return;
+        if(g.modo==='alguna'){
+          const cands=fail.map(getBridgeInfo).filter(Boolean).sort((a,b)=>a.minExt-b.minExt||a.gap-b.gap||rk(a.cj)-rk(b.cj));
+          if(cands.length)applyBridge(cands[0]);
+        }else{
+          fail.forEach(cj=>{const info=getBridgeInfo(cj);if(info)applyBridge(info);});
+        }
+      });
+
+      // 2. Cumplir mínimo de cajas correlativas configurado para este día de la semana
+      if(reqCorr>0){
+        let corrHave=0;
+        for(let cj=1;cj<=S.cajas;cj++)if(isCajaCorrelativa(curRows,cj))corrHave++;
+        while(corrHave<reqCorr){
+          const cands=[];
+          for(let cj=1;cj<=S.cajas;cj++){const info=getBridgeInfo(cj);if(info)cands.push(info);}
+          if(!cands.length)break;
+          cands.sort((a,b)=>a.minExt-b.minExt||a.gap-b.gap||rk(a.cj)-rk(b.cj));
+          applyBridge(cands[0]);
+          corrHave++;
+        }
+      }
+      if(S.rotExt[k]&&!Object.keys(S.rotExt[k]).length)delete S.rotExt[k];
+    }
+
+    // Registrar historial de cajas y horas extras reales del día para los días siguientes
+    addHist(d,plan(d).rows);
   }
 
   close();
@@ -2147,7 +2297,7 @@ function renderCal(){
       days.forEach(d=>{
         const dk=key(d);
         if(isDayLocked(dk)){kept++;return;}
-        delete S.ov[dk];if(S.rot)delete S.rot[dk];
+        delete S.ov[dk];if(S.rot)delete S.rot[dk];if(S.rotExt)delete S.rotExt[dk];
       });
       commit();
       toast(kept?`${MESES[M]} regenerado (${kept} día${kept>1?'s':''} bloqueado${kept>1?'s':''} conservado${kept>1?'s':''})`:`${MESES[M]} regenerado desde la configuración del personal`);
@@ -2628,6 +2778,22 @@ function renderPer(){
   
   const by=DOWS.map((_,i)=>S.people.filter(p=>p.franco===i).map(p=>p.name));
   h+=`<div class="dist"><strong>Francos por día</strong>${DOWS.map((n,i)=>`<div class="d"><span>${n}</span><span class="${by[i].length>1?'x':''}">${by[i].length?esc(by[i].join(', ')):'—'}${by[i].length>1?` (${by[i].length} de franco)`:''}</span></div>`).join('')}</div>`;
+  h+=`<div class="dist"><strong>Cajas correlativas requeridas por día (entre Mañana y Tarde)</strong>
+    <span class="hint">Elegí cuántas cajas deben quedar cubiertas sin hueco horario entre Mañana y Tarde. Al rotar, si falta cubrir el mínimo, se rellenan los huecos dando horas extras a quienes trabajan menos de 8h/día (priorizando a quien menos horas extras acumuló en el mes).</span>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px;margin-top:4px;">
+      ${DOWS.map((n,i)=>{
+        const wD=S.week[i];
+        const twoSh=!!(wD&&wD.M&&wD.T);
+        const val=+(S.corrDias&&S.corrDias[i])||0;
+        return `<label>${n}${twoSh?'':' (1 turno)'}
+          <select data-corrd="${i}" ${twoSh?'':'disabled'}>
+            <option value="0"${val===0?' selected':''}>0 (Sin mín.)</option>
+            ${Array.from({length:S.cajas},(_,c)=>`<option value="${c+1}"${val===(c+1)?' selected':''}>${c+1} caja${c>0?'s':''}</option>`).join('')}
+          </select>
+        </label>`;
+      }).join('')}
+    </div>
+  </div>`;
   h+=`<div class="dist"><strong>Reglas de cajas (para "Rotar cajas")</strong>
     <span class="hint">Correlativa = la caja tiene cobertura continua sin quedar vacía entre Mañana y Tarde (el turno tarde entra cuando termina la mañana o antes).</span>
     ${(S.reglas||[]).map(g=>`<div class="rg" data-rgid="${g.id}">
@@ -2863,6 +3029,12 @@ function renderPer(){
     if(!p.excep.length)delete p.excep;
     commit();
   });
+  main.querySelectorAll('[data-corrd]').forEach(sel=>sel.onchange=()=>{
+    pushUndo();
+    S.corrDias=Array.isArray(S.corrDias)&&S.corrDias.length===7?S.corrDias.slice():[0,0,0,0,0,0,0];
+    S.corrDias[+sel.dataset.corrd]=+sel.value||0;
+    commit();
+  });
   main.querySelectorAll('.rg [data-rf]').forEach(inp=>inp.onchange=()=>{
     pushUndo();
     const g=S.reglas.find(x=>x.id===inp.closest('.rg').dataset.rgid);
@@ -2891,6 +3063,7 @@ function renderPer(){
     S.people=S.people.filter(p=>p.id!==id);
     Object.values(S.ov).forEach(o=>delete o[id]);
     if(S.rot) Object.values(S.rot).forEach(r=>delete r[id]);
+    if(S.rotExt) Object.values(S.rotExt).forEach(r=>delete r[id]);
     (S.restr||[]).forEach(g=>{ g.personas = (g.personas||[]).filter(x=>x!==id); });
     (S.alt||[]).forEach(g=>{ g.personas = (g.personas||[]).filter(x=>x!==id); });
     S.vacaciones = (S.vacaciones||[]).filter(v=>v.pid!==id);
