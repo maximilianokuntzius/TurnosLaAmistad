@@ -1,7 +1,7 @@
 # Turnos La Amistad — Mapa del Código (CODE_INDEX)
 
 > **Propósito:** Mapa de referencia rápida para no tener que leer todo `public/index.html` (~3550 líneas) en cada cambio.
-> **Última versión documentada:** `v49` (ver `APP_VERSION` y `.ver-badge` en `public/index.html`).
+> **Última versión documentada:** `v50` (ver `APP_VERSION` y `.ver-badge` en `public/index.html`).
 
 ---
 
@@ -71,7 +71,7 @@ Definido en `DEFAULT_STATE` (`public/index.html:545-583`) y normalizado en `norm
 | Undo / Redo y Helpers Tiempo/Extras | `786–975` | `pushUndo`, `undo`, `redo`, `calcExtraMins`, `isExtra`, `computeOvertimeStats` |
 | Motor de Planificación | `977–1123` | `altCaja`, `cajasOrden`, `freeSlot`, `count`, `getVacacionFor`, `plan`, `setOv`, `proposals`, `monthDays` |
 | Correlatividad y Reglas | `1125–1200` | `isCajaCorrelativa`, `occOf`, `reglaFallas`, `mismaCaja`, `reglasFallidas` |
-| Rotación de Cajas (Mes/Semana/Fecha) | `1201–1465` | `openRotarModal`, `rotarCajas(customDays)` (respeta `S.locked` y reconstruye `last`/`uso`) |
+| Rotación de Cajas (Mes/Semana/Fecha) | `1201–1485` | `openRotarModal(presetDays)`, `rotarCajas(customDays, allowMod)` (respeta `S.locked`, protege `S.ov` manual salvo casilla `#rot-allow-mod`, reconstruye `last`/`uso`) |
 | Validaciones y Persistencia/Backup | `1466–1628` | `lowHourRows`, `problems`, `flushCloudSave`, `save`, `loadLocal`, `commit`, `exportBackupJSON`, `importBackupJSON`, `openBackupSheet` |
 | Modales: Usuarios, Vacaciones, Bloqueo, Notas, Feriados | `1629–1920` | `openUsersModal`, `openVacacionesModal`, `isDayLocked`, `toggleLockDay`, `openNoteModal`, `openFeriadoModal` |
 | Vistas: Render, Semana, Calendario | `1921–2138` | `VIEW_PERM`, `render`, `renderSem`, `renderCal` |
