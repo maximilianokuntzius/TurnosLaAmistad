@@ -406,7 +406,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
 
 <div id="auth-screen" class="auth-screen" hidden>
   <form class="auth-card" id="login-form" autocomplete="on">
-    <h2><span>Turnos La Amistad</span><span class="ver-badge">v53</span></h2>
+    <h2><span>Turnos La Amistad</span><span class="ver-badge">v54</span></h2>
     <p style="margin:0;color:var(--muted);font-size:13.5px;">Ingresá con tu usuario y contraseña para continuar.</p>
     <label>Usuario<input type="text" id="login-user" autocomplete="username" placeholder="Ej: maxi" required></label>
     <label>Contraseña<input type="password" id="login-pass" autocomplete="current-password" placeholder="Contraseña" required></label>
@@ -423,7 +423,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
   <div class="brand">
     <div class="brand-left">
       <h1>Turnos La Amistad</h1>
-      <span class="ver-badge">v53</span>
+      <span class="ver-badge">v54</span>
     </div>
     <div class="brand-right">
       <span class="user-pill" id="user-pill" hidden></span>
@@ -474,7 +474,7 @@ const firebaseConfig = {
   measurementId: "G-N8S5W22WMY"
 };
 
-const APP_VERSION = 'v53';
+const APP_VERSION = 'v54';
 const SESSION_KEY = 'turnos-amistad-session';
 const PENDING_KEY = 'turnos-amistad-pending';
 
@@ -2198,16 +2198,21 @@ function parseAICommandsLocal(text) {
     }
 
     const cjM = n.match(/\bcaja\s+(\d{1,2})\b/);
-    const shM = /\bmanana\b/.test(n.replace(/\bpasado manana\b|\bmanana\b(?=\s|$)/, '')) ? null : null;
+    const isACReq = /\batencion\s+al\s+cliente\b|\bat\.?\s*cliente\b/.test(n);
     const turnSh = /\bturno\s+manana\b|\ba la manana\b/.test(n) ? 'M' : (/\bturno\s+tarde\b|\ba la tarde\b/.test(n) ? 'T' : null);
     const hrM = n.match(/\b(\d{1,2}(?::\d{2})?)\s*(?:a|hasta|\-)\s*(\d{1,2}(?::\d{2})?)\b/);
     const padH = t => t.includes(':') ? t.split(':').map(x => pad(+x)).join(':') : `${pad(+t)}:00`;
-    if (cjM || turnSh || hrM || /\btrabaja\b/.test(n)) {
+    if (cjM || isACReq || turnSh || hrM || /\btrabaja\b/.test(n)) {
       const act = { type: 'set_work', date: dk, pid: p.id };
       if (cjM) act.caja = +cjM[1];
+      else if (isACReq && Array.isArray(S.cajasAC) && S.cajasAC.length) act.caja = +S.cajasAC[0];
+      if (isACReq) act.ac = true;
       if (turnSh) act.sh = turnSh;
-      if (hrM) { act.ini = padH(hrM[1]); act.fin = padH(hrM[2]); }
-      const det = [act.sh ? `turno ${SHN[act.sh]}` : '', act.caja ? `Caja ${act.caja}` : '', act.ini ? `${act.ini}-${act.fin}` : ''].filter(Boolean).join(', ');
+      if (hrM) {
+        act.ini = padH(hrM[1]); act.fin = padH(hrM[2]);
+        if (!act.sh) act.sh = mins(act.ini) < 780 ? 'M' : 'T';
+      }
+      const det = [act.sh ? `turno ${SHN[act.sh]}` : '', act.caja ? `Caja ${act.caja}` : '', act.ini ? `${act.ini}-${act.fin}` : '', act.ac ? 'At. Cliente' : ''].filter(Boolean).join(', ');
       act.desc = `${dk}: ${p.name} → ${det || 'Trabaja'}`;
       actions.push(act);
     }
@@ -2221,7 +2226,7 @@ Personal: ${JSON.stringify(S.people.map(p => ({ id: p.id, name: p.name, shift: p
 Cajas: 1 a ${S.cajas}.
 Convertí la instrucción del usuario en un JSON con la clave "actions" (array de objetos):
 - {"type":"set_state","date":"YYYY-MM-DD","pid":"...","st":"F|A|VAC|MED|EST","desc":"resumen corto"}
-- {"type":"set_work","date":"YYYY-MM-DD","pid":"...","sh":"M|T (opcional)","caja":number (opcional),"ini":"HH:MM (opcional)","fin":"HH:MM (opcional)","desc":"resumen corto"}
+- {"type":"set_work","date":"YYYY-MM-DD","pid":"...","sh":"M|T (opcional)","caja":number (opcional),"ini":"HH:MM (opcional)","fin":"HH:MM (opcional)","ac":true|false (opcional, si pide atención al cliente usar ac:true y caja ${S.cajasAC&&S.cajasAC[0]?S.cajasAC[0]:7}),"desc":"resumen corto"}
 - {"type":"vacaciones","pid":"...","desde":"YYYY-MM-DD","hasta":"YYYY-MM-DD","label":"Licencia anual","desc":"resumen corto"}
 - {"type":"lock","date":"YYYY-MM-DD","locked":true|false,"desc":"resumen corto"}
 - {"type":"note","date":"YYYY-MM-DD","text":"...","desc":"resumen corto"}
@@ -2259,7 +2264,7 @@ function executeAIActions(actions) {
       const caja = +act.caja || (cur && cur.caja) || 1;
       const ini = act.ini || (cur && cur.ini) || (w['h' + sh] && w['h' + sh][0]) || '08:00';
       const fin = act.fin || (cur && cur.fin) || (w['h' + sh] && w['h' + sh][1]) || '16:00';
-      setOv(d, act.pid, { st: 'W', sh, caja, ini, fin, ac: !!(cur && cur.ac) }, true);
+      setOv(d, act.pid, { st: 'W', sh, caja, ini, fin, ac: act.ac !== undefined ? !!act.ac : !!(cur && cur.ac) }, true);
       count++;
     } else if (act.type === 'vacaciones' && act.pid && act.desde && act.hasta) {
       S.vacaciones = S.vacaciones || [];
