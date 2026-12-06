@@ -2154,9 +2154,6 @@ function parseAICommandsLocal(text) {
     }
     return [resolveDate(seg)];
   };
-    const n = norm(seg);
-    return S.people.find(p => new RegExp('\\b' + norm(p.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(n)) || null;
-  };
 
   parts.forEach(seg => {
     const n = norm(seg);
