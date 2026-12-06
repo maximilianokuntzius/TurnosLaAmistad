@@ -406,7 +406,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
 
 <div id="auth-screen" class="auth-screen" hidden>
   <form class="auth-card" id="login-form" autocomplete="on">
-    <h2><span>Turnos La Amistad</span><span class="ver-badge">v56</span></h2>
+    <h2><span>Turnos La Amistad</span><span class="ver-badge">v57</span></h2>
     <p style="margin:0;color:var(--muted);font-size:13.5px;">Ingresá con tu usuario y contraseña para continuar.</p>
     <label>Usuario<input type="text" id="login-user" autocomplete="username" placeholder="Ej: maxi" required></label>
     <label>Contraseña<input type="password" id="login-pass" autocomplete="current-password" placeholder="Contraseña" required></label>
@@ -423,7 +423,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
   <div class="brand">
     <div class="brand-left">
       <h1>Turnos La Amistad</h1>
-      <span class="ver-badge">v56</span>
+      <span class="ver-badge">v57</span>
     </div>
     <div class="brand-right">
       <span class="user-pill" id="user-pill" hidden></span>
@@ -474,7 +474,7 @@ const firebaseConfig = {
   measurementId: "G-N8S5W22WMY"
 };
 
-const APP_VERSION = 'v56';
+const APP_VERSION = 'v57';
 const SESSION_KEY = 'turnos-amistad-session';
 const PENDING_KEY = 'turnos-amistad-pending';
 
@@ -2249,8 +2249,29 @@ Convertí la instrucción del usuario en un JSON con la clave "actions" (array d
 - {"type":"note","date":"YYYY-MM-DD","text":"...","desc":"resumen corto"}
 - {"type":"feriado","date":"YYYY-MM-DD","name":"...","desc":"resumen corto"}`;
 
+  const fullPrompt = sys + '\n\nInstrucción: ' + text;
+  if (typeof location !== 'undefined' && location.protocol && location.protocol.startsWith('http')) {
+    try {
+      const pRes = await fetch('/.netlify/functions/gemini', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey, prompt: fullPrompt })
+      });
+      if (pRes.ok) {
+        const data = await pRes.json();
+        const raw = data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts[0].text;
+        const parsed = JSON.parse(raw || '{}');
+        return Array.isArray(parsed.actions) ? parsed.actions : [];
+      }
+      const errBody = await pRes.json().catch(() => ({}));
+      if (pRes.status !== 404) throw new Error(errBody.error || ('HTTP ' + pRes.status));
+    } catch (e) {
+      if (e && e.message && e.message.startsWith('HTTP ')) throw e;
+    }
+  }
+
   const body = JSON.stringify({
-    contents: [{ role: 'user', parts: [{ text: sys + '\n\nInstrucción: ' + text }] }],
+    contents: [{ role: 'user', parts: [{ text: fullPrompt }] }],
     generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
   });
   const endpoints = apiKey.startsWith('AQ.')
