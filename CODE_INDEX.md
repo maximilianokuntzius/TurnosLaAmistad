@@ -1,7 +1,7 @@
 # Turnos La Amistad — Mapa del Código (CODE_INDEX)
 
 > **Propósito:** Mapa de referencia rápida para no tener que leer todo `public/index.html` (~3550 líneas) en cada cambio.
-> **Última versión documentada:** `v51` (ver `APP_VERSION` y `.ver-badge` en `public/index.html`).
+> **Última versión documentada:** `v52` (ver `APP_VERSION` y `.ver-badge` en `public/index.html`).
 
 ---
 
@@ -28,7 +28,7 @@ Definido en `DEFAULT_STATE` (`public/index.html:545-583`) y normalizado en `norm
 
 | Clave | Tipo | Descripción |
 |---|---|---|
-| `people` | `Array<Person>` | `{ id, name, shift ('M'|'T'|'V'), franco (-1..6), caja, ini, fin, isAC, noRota, cajasOk, dailyHours, targetHours, domSchedule, excep }` |
+| `people` | `Array<Person>` | `{ id, name, shift ('M'|'T'|'V'), franco (-1..6), caja, ini, fin, isAC, noRota, noExtra, cajasOk, dailyHours, targetHours, domSchedule, excep }` |
 | `cajas` | `number` | Cantidad total de cajas (default `7`) |
 | `prio` | `number[]` | Prioridad de cajas de mayor a menor (ej. `[5,4,3,1,2,6]`) |
 | `cajasAC` | `number[]` | Cajas de Atención al Cliente (ej. `[7]`) |
@@ -38,6 +38,7 @@ Definido en `DEFAULT_STATE` (`public/index.html:545-583`) y normalizado en `norm
 | `ov` | `{ [YYYY-MM-DD]: { [pid]: overrideObj } }` | Modificaciones manuales por día y persona |
 | `locked` | `{ [YYYY-MM-DD]: true }` | Días bloqueados (no se modifican en `rotarCajas()` ni `#reset`) |
 | `vacaciones` | `Array<Vac>` | `{ id, pid, desde: 'YYYY-MM-DD', hasta: 'YYYY-MM-DD', label: 'Licencia anual' }` |
+| `perConfigs` | `Array<PerCfg>` | `{ id, name, desde: 'YYYY-MM-DD', hasta: 'YYYY-MM-DD', data: { people, cajas, prio, cajasAC, corrDias, reglas, alt, restr } }` |
 | `feriados` | `{ [YYYY-MM-DD]: { name } }` | Feriados (cuentan horas como extras) |
 | `notas` | `{ [YYYY-MM-DD]: string }` | Observaciones del día |
 | `reglas` | `Array<Regla>` | `{ id, cajas, modo ('alguna'|'todas'), dias }` |

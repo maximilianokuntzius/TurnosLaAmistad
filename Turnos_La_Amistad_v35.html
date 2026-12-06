@@ -406,7 +406,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
 
 <div id="auth-screen" class="auth-screen" hidden>
   <form class="auth-card" id="login-form" autocomplete="on">
-    <h2><span>Turnos La Amistad</span><span class="ver-badge">v51</span></h2>
+    <h2><span>Turnos La Amistad</span><span class="ver-badge">v52</span></h2>
     <p style="margin:0;color:var(--muted);font-size:13.5px;">Ingresá con tu usuario y contraseña para continuar.</p>
     <label>Usuario<input type="text" id="login-user" autocomplete="username" placeholder="Ej: maxi" required></label>
     <label>Contraseña<input type="password" id="login-pass" autocomplete="current-password" placeholder="Contraseña" required></label>
@@ -423,7 +423,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
   <div class="brand">
     <div class="brand-left">
       <h1>Turnos La Amistad</h1>
-      <span class="ver-badge">v51</span>
+      <span class="ver-badge">v52</span>
     </div>
     <div class="brand-right">
       <span class="user-pill" id="user-pill" hidden></span>
@@ -474,7 +474,7 @@ const firebaseConfig = {
   measurementId: "G-N8S5W22WMY"
 };
 
-const APP_VERSION = 'v51';
+const APP_VERSION = 'v52';
 const SESSION_KEY = 'turnos-amistad-session';
 const PENDING_KEY = 'turnos-amistad-pending';
 
@@ -581,6 +581,7 @@ const DEFAULT_STATE = {
   notas:{},
   locked:{},
   vacaciones:[],
+  perConfigs:[],
   users:[]
 };
 
@@ -624,6 +625,7 @@ function normalizeState(raw, isFresh = false) {
     alt: Array.isArray(src.alt) ? src.alt : [],
     restr: Array.isArray(src.restr) ? src.restr : [],
     vacaciones: Array.isArray(src.vacaciones) ? src.vacaciones : [],
+    perConfigs: Array.isArray(src.perConfigs) ? src.perConfigs : [],
     users: Array.isArray(src.users) ? src.users : []
   };
   ensureMasterUser(out);
@@ -1014,13 +1016,27 @@ function freeSlot(rows,sh,dw,pp){
 }
 function count(rows){const c={M:0,T:0};rows.forEach(r=>{if(r.st==='W'&&r.sh)c[r.sh]++;if(r.st==='W'&&r.x&&!r.x.pat)c[r.x.sh]++});return c}
 
+function getPerConfigFor(k) {
+  const list = S.perConfigs || [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const cfg = list[i];
+    if (cfg && cfg.desde && cfg.hasta && k >= cfg.desde && k <= cfg.hasta && cfg.data) return cfg;
+  }
+  return null;
+}
+
 function getVacacionFor(pid, k) {
   return (S.vacaciones || []).find(v => v && v.pid === pid && v.desde && v.hasta && k >= v.desde && k <= v.hasta) || null;
 }
 
 function plan(d){
   const k=key(d),dw=dow(d),o=S.ov[k]||{},w=S.week[dw];
-  const rows=S.people.map(p=>{
+  const pCfg=getPerConfigFor(k);
+  const cfg=pCfg?pCfg.data:S;
+  const ppl=Array.isArray(cfg.people)?cfg.people:S.people;
+  const altList=Array.isArray(cfg.alt)?cfg.alt:(S.alt||[]);
+  const acList=Array.isArray(cfg.cajasAC)?cfg.cajasAC:(S.cajasAC||[]);
+  const rows=ppl.map(p=>{
     let a;
     const vacEntry = getVacacionFor(p.id, k);
     if(o[p.id]){
@@ -1045,8 +1061,8 @@ function plan(d){
         if(ex.t2&&ex.t2.ini&&ex.t2.fin)a.x={sh:sh,caja:+ex.t2.caja||1,ini:ex.t2.ini,fin:ex.t2.fin,pat:true};
       }else{
         a={st:'W',sh:sh,caja:(S.rot&&S.rot[k]&&S.rot[k][p.id])||p.caja||1,ini:i,fin:f,ac:!!p.isAC};
-        const al=(S.alt||[]).find(g=>altCaja(g,p.id,d)!=null);
-        if(al){a.caja=altCaja(al,p.id,d);a.pat=true;a.ac=(S.cajasAC||[]).includes(+a.caja)}
+        const al=altList.find(g=>altCaja(g,p.id,d)!=null);
+        if(al){a.caja=altCaja(al,p.id,d);a.pat=true;a.ac=acList.includes(+a.caja)}
       }
       const rotExt=(S.rotExt&&S.rotExt[k]&&S.rotExt[k][p.id])||null;
       if(rotExt&&a.st==='W'){
@@ -1404,7 +1420,7 @@ async function rotarCajas(customDays, allowMod = false){
     });
   };
   const rowCapLeft=r=>{
-    if(!r||r.st!=='W'||r.mod||r.auto||r.x||(r.sh!=='M'&&r.sh!=='T'))return 0;
+    if(!r||r.st!=='W'||r.mod||r.auto||r.x||r.p.noExtra||(r.sh!=='M'&&r.sh!=='T'))return 0;
     const wk=diffMins(r.ini,r.fin);
     return wk<480?(480-wk):0;
   };
@@ -1451,7 +1467,10 @@ async function rotarCajas(customDays, allowMod = false){
     await new Promise(r => setTimeout(r, 6));
 
     const rows=plan(d).rows;
-    const reqCorr=+(S.corrDias&&S.corrDias[dw])||0;
+    const pCfg=getPerConfigFor(k);
+    const cfgD=pCfg?pCfg.data:S;
+    const reqCorr=+((cfgD.corrDias||S.corrDias)&&((cfgD.corrDias||S.corrDias)[dw]))||0;
+    const dayReglas=Array.isArray(cfgD.reglas)?cfgD.reglas:(S.reglas||[]);
     const mov=rows.filter(r=>r.st==='W'&&(allowMod||!r.mod)&&!r.auto&&(!r.x||r.x.pat)&&(!r.pat||r.patRot)&&(r.sh==='M'||r.sh==='T')&&r.p.shift!=='V'&&!r.p.noRota);
     if(mov.length){
       const fixed=[];
@@ -1472,7 +1491,7 @@ async function rotarCajas(customDays, allowMod = false){
         for(let i=0;i<it.length;i++){if(it[i].sh!=='M')continue;for(let j=0;j<it.length;j++){if(it[j].sh!=='T'||it[i].c!==it[j].c)continue;if(it[i].b>=it[j].a)sc-=200;}}
         const occ = { m: new Set(), t: new Set(), rows: it.map(x => ({ st: 'W', sh: x.sh, c: x.c, a: x.a, b: x.b })) };
         it.forEach(x => (x.sh === 'M' ? occ.m : occ.t).add(x.c));
-        (S.reglas||[]).forEach(g=>{const f=reglaFallas(g,occ,dw);sc+=1000*(g.modo==='alguna'?(f.length?1:0):f.length)});
+        dayReglas.forEach(g=>{const f=reglaFallas(g,occ,dw);sc+=1000*(g.modo==='alguna'?(f.length?1:0):f.length)});
         if(reqCorr>0&&wDay&&wDay.M&&wDay.T){
           let corrNow=0;
           const bridgeable=[];
@@ -1596,7 +1615,7 @@ async function rotarCajas(customDays, allowMod = false){
       };
 
       // 1. Intentar cumplir reglas específicas de cajas que fallen por hueco
-      (S.reglas||[]).forEach(g=>{
+      dayReglas.forEach(g=>{
         const fail=reglaFallas(g,occOf(curRows),dw);
         if(!fail.length)return;
         if(g.modo==='alguna'){
@@ -2772,7 +2791,32 @@ function renderDay(){
 
 function renderPer(){
   const opt=(v,l,s)=>`<option value="${v}"${String(s)===String(v)?' selected':''}>${l}</option>`;
-  let h=`<div class="settings"><label>Cantidad de cajas (máximo histórico)<input type="number" min="1" max="15" id="s-cajas" value="${S.cajas}"></label>
+  const fmtD=k=>{const[a,b,c]=(k||'').split('-');return a?`${c}/${b}/${a}`:k};
+  const defPcfgD=selKey||key(today);
+  const pcfgs=(S.perConfigs||[]).slice().sort((a,b)=>a.desde.localeCompare(b.desde));
+  let h=`<div class="dist" style="margin-bottom:10px;">
+    <strong>📅 Configuraciones de Personal por Fecha</strong>
+    <span class="hint">Guardá la configuración actual de esta pestaña para una semana o rango de fechas particular. En esas fechas se aplicará automáticamente su configuración guardada.</span>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:4px;">
+      <label>Nombre (opcional)<input type="text" id="pcfg-name" placeholder="Ej: Semana 1 Dic"></label>
+      <label>Desde<input type="date" id="pcfg-d1" value="${defPcfgD}"></label>
+      <label>Hasta<input type="date" id="pcfg-d2" value="${defPcfgD}"></label>
+    </div>
+    <div><button type="button" class="btn primary small" id="pcfg-save">💾 Guardar config actual para estas fechas</button></div>
+    ${pcfgs.length?`<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">
+      ${pcfgs.map(c=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);">
+        <div style="font-size:13px;">
+          <b>${esc(c.name||'Configuración guardada')}</b><br>
+          <span style="color:var(--muted);">${fmtD(c.desde)} al ${fmtD(c.hasta)}</span>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn small" data-pcfg-load="${c.id}">📂 Cargar</button>
+          <button type="button" class="btn small danger" data-pcfg-del="${c.id}">Quitar</button>
+        </div>
+      </div>`).join('')}
+    </div>`:''}
+  </div>`;
+  h+=`<div class="settings"><label>Cantidad de cajas (máximo histórico)<input type="number" min="1" max="15" id="s-cajas" value="${S.cajas}"></label>
     <label>Prioridad de cajas (de la más a la menos prioritaria, ej: 5,4,3,1,2,6)<input id="s-prio" value="${(S.prio||[]).join(',')}"></label>
     <label>Cajas de Atención al Cliente (ej: 7)<input id="s-cac" value="${(S.cajasAC||[]).join(',')}"></label></div>`;
   
@@ -2873,6 +2917,11 @@ function renderPer(){
             <input type="checkbox" data-f="isAC" ${p.isAC?'checked':''} style="width:18px; height:18px;"> Es de Atención al Cliente (rol habitual)
           </label>
         </div>
+        <div class="full" style="display:flex; align-items:center; gap:8px; margin-top:4px;">
+          <label style="display:flex; flex-direction:row; align-items:center; gap:8px; font-size:13px; font-weight:600; color:var(--ink); cursor:pointer;">
+            <input type="checkbox" data-f="canExtra" ${!p.noExtra?'checked':''} style="width:18px; height:18px;"> Puede hacer horas extras
+          </label>
+        </div>
         ${p.shift==='V'?'':`<div class="full"><span class="hint" style="display:block;margin:4px 0;font-size:12px;color:var(--muted);font-weight:600;">Cajas permitidas para rotar (sin marcar = todas)</span><div class="cjchk">${Array.from({length:S.cajas},(_,i)=>`<label><input type="checkbox" data-cj="${i+1}" ${(p.cajasOk||[]).includes(i+1)?'checked':''}>${i+1}</label>`).join('')}</div></div>
         <div class="full" style="display:flex; align-items:center; gap:8px; margin-top:4px;">
           <label style="display:flex; flex-direction:row; align-items:center; gap:8px; font-size:13px; font-weight:600; color:var(--ink); cursor:pointer;">
@@ -2936,6 +2985,51 @@ function renderPer(){
     };
   });
   
+  const pd1=document.getElementById('pcfg-d1'),pd2=document.getElementById('pcfg-d2');
+  let pd2Touched=false;
+  if(pd1&&pd2){
+    pd1.onchange=()=>{if(!pd2Touched||pd2.value<pd1.value)pd2.value=pd1.value};
+    pd2.onchange=()=>{pd2Touched=true};
+  }
+  const pSave=document.getElementById('pcfg-save');
+  if(pSave) pSave.onclick=()=>{
+    const d1=pd1.value,d2=pd2.value;
+    if(!d1||!d2||d1>d2){toast('Seleccioná un rango de fechas válido');return}
+    const nm=document.getElementById('pcfg-name').value.trim()||`Del ${fmtD(d1)} al ${fmtD(d2)}`;
+    pushUndo();
+    S.perConfigs=S.perConfigs||[];
+    S.perConfigs.push({
+      id:'pcfg_'+Math.random().toString(36).slice(2,8),
+      name:nm,desde:d1,hasta:d2,
+      data:clean({people:S.people,cajas:S.cajas,prio:S.prio,cajasAC:S.cajasAC,corrDias:S.corrDias,reglas:S.reglas,alt:S.alt,restr:S.restr})
+    });
+    commit();
+    toast('Configuración guardada para esas fechas 📅');
+  };
+  main.querySelectorAll('[data-pcfg-load]').forEach(b=>b.onclick=()=>{
+    const cfg=(S.perConfigs||[]).find(x=>x.id===b.dataset.pcfgLoad);
+    if(!cfg||!cfg.data)return;
+    pushUndo();
+    const d=clean(cfg.data);
+    if(Array.isArray(d.people))S.people=d.people;
+    if(d.cajas)S.cajas=d.cajas;
+    if(Array.isArray(d.prio))S.prio=d.prio;
+    if(Array.isArray(d.cajasAC))S.cajasAC=d.cajasAC;
+    if(Array.isArray(d.corrDias))S.corrDias=d.corrDias;
+    if(Array.isArray(d.reglas))S.reglas=d.reglas;
+    if(Array.isArray(d.alt))S.alt=d.alt;
+    if(Array.isArray(d.restr))S.restr=d.restr;
+    commit();
+    toast(`Configuración "${cfg.name}" cargada en el editor`);
+  });
+  main.querySelectorAll('[data-pcfg-del]').forEach(b=>b.onclick=()=>{
+    if(!b.dataset.arm){b.dataset.arm=1;b.textContent='¿Seguro?';return}
+    pushUndo();
+    S.perConfigs=(S.perConfigs||[]).filter(x=>x.id!==b.dataset.pcfgDel);
+    commit();
+    toast('Configuración por fecha quitada');
+  });
+
   const nums=v=>[...new Set(v.split(/[^0-9]+/).map(Number).filter(n=>n>=1&&n<=15))];
   document.getElementById('s-prio').onchange=e=>{pushUndo();S.prio=nums(e.target.value);commit()};
   document.getElementById('s-cac').onchange=e=>{pushUndo();S.cajasAC=nums(e.target.value);commit()};
@@ -2944,6 +3038,7 @@ function renderPer(){
   main.querySelectorAll('.pc [data-f]').forEach(inp=>inp.onchange=()=>{
     pushUndo();
     const p=S.people.find(x=>x.id===inp.closest('.pc').dataset.id);const f=inp.dataset.f;
+    if(f==='canExtra'){p.noExtra=!inp.checked;commit();return}
     let v = inp.type==='checkbox' ? inp.checked : inp.value;
     if(f==='franco'||f==='caja'||f==='targetHours'||f==='dailyHours')v=(v===''?null:(!isNaN(v)?+v:v));
     p[f]=v;
