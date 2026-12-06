@@ -406,7 +406,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
 
 <div id="auth-screen" class="auth-screen" hidden>
   <form class="auth-card" id="login-form" autocomplete="on">
-    <h2><span>Turnos La Amistad</span><span class="ver-badge">v54</span></h2>
+    <h2><span>Turnos La Amistad</span><span class="ver-badge">v55</span></h2>
     <p style="margin:0;color:var(--muted);font-size:13.5px;">Ingresá con tu usuario y contraseña para continuar.</p>
     <label>Usuario<input type="text" id="login-user" autocomplete="username" placeholder="Ej: maxi" required></label>
     <label>Contraseña<input type="password" id="login-pass" autocomplete="current-password" placeholder="Contraseña" required></label>
@@ -423,7 +423,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
   <div class="brand">
     <div class="brand-left">
       <h1>Turnos La Amistad</h1>
-      <span class="ver-badge">v54</span>
+      <span class="ver-badge">v55</span>
     </div>
     <div class="brand-right">
       <span class="user-pill" id="user-pill" hidden></span>
@@ -474,7 +474,7 @@ const firebaseConfig = {
   measurementId: "G-N8S5W22WMY"
 };
 
-const APP_VERSION = 'v54';
+const APP_VERSION = 'v55';
 const SESSION_KEY = 'turnos-amistad-session';
 const PENDING_KEY = 'turnos-amistad-pending';
 
@@ -2138,7 +2138,22 @@ function parseAICommandsLocal(text) {
     return selKey || key(today);
   };
 
-  const findPerson = (seg) => {
+  const resolveDates = (seg) => {
+    const n = norm(seg);
+    const rng = n.match(/\bdel?\s+(\d{1,2})(?:[\/\-](\d{1,2}))?\s+al?\s+(\d{1,2})(?:[\/\-](\d{1,2}))?\b/);
+    if (rng) {
+      const m1 = rng[2] ? +rng[2] - 1 : M;
+      const m2 = rng[4] ? +rng[4] - 1 : m1;
+      const d1 = new Date(Y, m1, +rng[1], 12, 0, 0);
+      const d2 = new Date(Y, m2, +rng[3], 12, 0, 0);
+      if (!isNaN(d1) && !isNaN(d2) && d1 <= d2 && Math.round((d2 - d1) / 86400000) <= 31) {
+        const out = [];
+        for (let cur = new Date(d1); cur <= d2; cur.setDate(cur.getDate() + 1)) out.push(key(cur));
+        return out;
+      }
+    }
+    return [resolveDate(seg)];
+  };
     const n = norm(seg);
     return S.people.find(p => new RegExp('\\b' + norm(p.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(n)) || null;
   };
@@ -2146,7 +2161,8 @@ function parseAICommandsLocal(text) {
   parts.forEach(seg => {
     const n = norm(seg);
     const dk = resolveDate(seg);
-    const p = findPerson(seg);
+    const dks = resolveDates(seg);
+    const p = S.people.find(pp => new RegExp('\\b' + norm(pp.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(n)) || null;
 
     // Vacaciones con rango
     if (/\bvacaciones\b|\blicencia anual\b/.test(n) && p) {
@@ -2161,39 +2177,39 @@ function parseAICommandsLocal(text) {
       return;
     }
     if (/\bdesbloquear\b/.test(n)) {
-      actions.push({ type: 'lock', date: dk, locked: false, desc: `${dk}: Desbloquear día` });
+      dks.forEach(d => actions.push({ type: 'lock', date: d, locked: false, desc: `${d}: Desbloquear día` }));
       return;
     }
     if (/\bbloquear\b|\bbloquea\b/.test(n)) {
-      actions.push({ type: 'lock', date: dk, locked: true, desc: `${dk}: Bloquear día` });
+      dks.forEach(d => actions.push({ type: 'lock', date: d, locked: true, desc: `${d}: Bloquear día` }));
       return;
     }
     const notaM = seg.match(/(?:nota|observaci[oó]n)\s*[:\-]?\s*(.+)$/i);
     if (notaM && !p) {
-      actions.push({ type: 'note', date: dk, text: notaM[1].trim(), desc: `${dk}: Guardar nota "${notaM[1].trim()}"` });
+      dks.forEach(d => actions.push({ type: 'note', date: d, text: notaM[1].trim(), desc: `${d}: Guardar nota "${notaM[1].trim()}"` }));
       return;
     }
     const ferM = seg.match(/feriado\s*[:\-]?\s*(.+)$/i);
     if (ferM && !p) {
-      actions.push({ type: 'feriado', date: dk, name: ferM[1].trim() || 'Feriado', desc: `${dk}: Marcar feriado "${ferM[1].trim() || 'Feriado'}"` });
+      dks.forEach(d => actions.push({ type: 'feriado', date: d, name: ferM[1].trim() || 'Feriado', desc: `${d}: Marcar feriado "${ferM[1].trim() || 'Feriado'}"` }));
       return;
     }
     if (!p) return;
 
     if (/\bfranco\b/.test(n)) {
-      actions.push({ type: 'set_state', date: dk, pid: p.id, st: 'F', desc: `${dk}: Dar franco a ${p.name}` });
+      dks.forEach(d => actions.push({ type: 'set_state', date: d, pid: p.id, st: 'F', desc: `${d}: Dar franco a ${p.name}` }));
       return;
     }
     if (/\bausente\b|\bsacar\b|\bsaca\b/.test(n)) {
-      actions.push({ type: 'set_state', date: dk, pid: p.id, st: 'A', desc: `${dk}: Marcar ausente a ${p.name}` });
+      dks.forEach(d => actions.push({ type: 'set_state', date: d, pid: p.id, st: 'A', desc: `${d}: Marcar ausente a ${p.name}` }));
       return;
     }
     if (/\bmedica\b|\blicencia\b/.test(n)) {
-      actions.push({ type: 'set_state', date: dk, pid: p.id, st: 'MED', desc: `${dk}: Licencia médica para ${p.name}` });
+      dks.forEach(d => actions.push({ type: 'set_state', date: d, pid: p.id, st: 'MED', desc: `${d}: Licencia médica para ${p.name}` }));
       return;
     }
     if (/\bestudio\b/.test(n)) {
-      actions.push({ type: 'set_state', date: dk, pid: p.id, st: 'EST', desc: `${dk}: Día de estudio para ${p.name}` });
+      dks.forEach(d => actions.push({ type: 'set_state', date: d, pid: p.id, st: 'EST', desc: `${d}: Día de estudio para ${p.name}` }));
       return;
     }
 
@@ -2203,18 +2219,20 @@ function parseAICommandsLocal(text) {
     const hrM = n.match(/\b(\d{1,2}(?::\d{2})?)\s*(?:a|hasta|\-)\s*(\d{1,2}(?::\d{2})?)\b/);
     const padH = t => t.includes(':') ? t.split(':').map(x => pad(+x)).join(':') : `${pad(+t)}:00`;
     if (cjM || isACReq || turnSh || hrM || /\btrabaja\b/.test(n)) {
-      const act = { type: 'set_work', date: dk, pid: p.id };
-      if (cjM) act.caja = +cjM[1];
-      else if (isACReq && Array.isArray(S.cajasAC) && S.cajasAC.length) act.caja = +S.cajasAC[0];
-      if (isACReq) act.ac = true;
-      if (turnSh) act.sh = turnSh;
-      if (hrM) {
-        act.ini = padH(hrM[1]); act.fin = padH(hrM[2]);
-        if (!act.sh) act.sh = mins(act.ini) < 780 ? 'M' : 'T';
-      }
-      const det = [act.sh ? `turno ${SHN[act.sh]}` : '', act.caja ? `Caja ${act.caja}` : '', act.ini ? `${act.ini}-${act.fin}` : '', act.ac ? 'At. Cliente' : ''].filter(Boolean).join(', ');
-      act.desc = `${dk}: ${p.name} → ${det || 'Trabaja'}`;
-      actions.push(act);
+      dks.forEach(d => {
+        const act = { type: 'set_work', date: d, pid: p.id };
+        if (cjM) act.caja = +cjM[1];
+        else if (isACReq && Array.isArray(S.cajasAC) && S.cajasAC.length) act.caja = +S.cajasAC[0];
+        if (isACReq) act.ac = true;
+        if (turnSh) act.sh = turnSh;
+        if (hrM) {
+          act.ini = padH(hrM[1]); act.fin = padH(hrM[2]);
+          if (!act.sh) act.sh = mins(act.ini) < 780 ? 'M' : 'T';
+        }
+        const det = [act.sh ? `turno ${SHN[act.sh]}` : '', act.caja ? `Caja ${act.caja}` : '', act.ini ? `${act.ini}-${act.fin}` : '', act.ac ? 'At. Cliente' : ''].filter(Boolean).join(', ');
+        act.desc = `${d}: ${p.name} → ${det || 'Trabaja'}`;
+        actions.push(act);
+      });
     }
   });
   return actions;
@@ -2224,6 +2242,7 @@ async function parseAICommandsGemini(text, apiKey) {
   const sys = `Sos un asistente para Turnos La Amistad. Hoy es ${key(today)}. Mes visible: ${MESES[M]} ${Y}.
 Personal: ${JSON.stringify(S.people.map(p => ({ id: p.id, name: p.name, shift: p.shift, caja: p.caja, ini: p.ini, fin: p.fin })))}.
 Cajas: 1 a ${S.cajas}.
+Si el usuario pide un rango de fechas (ej: del 18 al 24), generá una acción por cada día del rango.
 Convertí la instrucción del usuario en un JSON con la clave "actions" (array de objetos):
 - {"type":"set_state","date":"YYYY-MM-DD","pid":"...","st":"F|A|VAC|MED|EST","desc":"resumen corto"}
 - {"type":"set_work","date":"YYYY-MM-DD","pid":"...","sh":"M|T (opcional)","caja":number (opcional),"ini":"HH:MM (opcional)","fin":"HH:MM (opcional)","ac":true|false (opcional, si pide atención al cliente usar ac:true y caja ${S.cajasAC&&S.cajasAC[0]?S.cajasAC[0]:7}),"desc":"resumen corto"}
