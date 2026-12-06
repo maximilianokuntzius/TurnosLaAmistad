@@ -2140,7 +2140,7 @@ function parseAICommandsLocal(text) {
 
   const resolveDates = (seg) => {
     const n = norm(seg);
-    const rng = n.match(/\bdel?\s+(\d{1,2})(?:[\/\-](\d{1,2}))?\s+al?\s+(\d{1,2})(?:[\/\-](\d{1,2}))?\b/);
+    const rng = n.match(/\bdel\s+(\d{1,2})(?:[\/\-](\d{1,2}))?\s+al\s+(\d{1,2})(?:[\/\-](\d{1,2}))?\b/);
     if (rng) {
       const m1 = rng[2] ? +rng[2] - 1 : M;
       const m2 = rng[4] ? +rng[4] - 1 : m1;
