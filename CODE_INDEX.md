@@ -1,7 +1,7 @@
 # Turnos La Amistad — Mapa del Código (CODE_INDEX)
 
 > **Propósito:** Mapa de referencia rápida para no tener que leer todo `public/index.html` (~3550 líneas) en cada cambio.
-> **Última versión documentada:** `v52` (ver `APP_VERSION` y `.ver-badge` en `public/index.html`).
+> **Última versión documentada:** `v53` (ver `APP_VERSION` y `.ver-badge` en `public/index.html`).
 
 ---
 
@@ -76,7 +76,7 @@ Definido en `DEFAULT_STATE` (`public/index.html:545-583`) y normalizado en `norm
 | Correlatividad y Reglas | `1125–1200` | `isCajaCorrelativa`, `occOf`, `reglaFallas`, `mismaCaja`, `reglasFallidas` |
 | Rotación de Cajas (Mes/Semana/Fecha) | `1201–1640` | `openRotarModal(presetDays)`, `rotarCajas(customDays, allowMod)` (`S.locked`, `S.ov` protegido salvo `#rot-allow-mod`, `S.corrDias`, reparto equitativo `<8h/día` en `S.rotExt`) |
 | Validaciones y Persistencia/Backup | `1641–1800` | `lowHourRows`, `problems`, `flushCloudSave`, `save`, `loadLocal`, `commit`, `exportBackupJSON`, `importBackupJSON`, `openBackupSheet` |
-| Modales: Usuarios, Vacaciones, Bloqueo, Notas, Feriados | `1801–2095` | `openUsersModal`, `openVacacionesModal`, `isDayLocked`, `toggleLockDay`, `openNoteModal`, `openFeriadoModal` |
+| Modales: Usuarios, Vacaciones, Bloqueo, Notas, Feriados, Asistente IA | `1801–2360` | `openUsersModal`, `openVacacionesModal`, `isDayLocked`, `toggleLockDay`, `openNoteModal`, `openFeriadoModal`, `openAIAssistantModal`, `parseAICommandsLocal`, `parseAICommandsGemini`, `executeAIActions` |
 | Vistas: Render, Semana, Calendario | `2096–2315` | `VIEW_PERM`, `render`, `renderSem`, `renderCal` |
 | Tabla Diaria, WhatsApp, Detalle | `2316–2495` | `buildDayTableHTML`, `copyWhatsAppDay`, `renderDetail` |
 | Vistas: Export Img, Hs Extras, Estadísticas | `2496–2740` | `renderImgExport`, `renderRep`, `renderBox`, `downloadSingleImage`, `downloadRangeImage` |

@@ -406,7 +406,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
 
 <div id="auth-screen" class="auth-screen" hidden>
   <form class="auth-card" id="login-form" autocomplete="on">
-    <h2><span>Turnos La Amistad</span><span class="ver-badge">v52</span></h2>
+    <h2><span>Turnos La Amistad</span><span class="ver-badge">v53</span></h2>
     <p style="margin:0;color:var(--muted);font-size:13.5px;">Ingresá con tu usuario y contraseña para continuar.</p>
     <label>Usuario<input type="text" id="login-user" autocomplete="username" placeholder="Ej: maxi" required></label>
     <label>Contraseña<input type="password" id="login-pass" autocomplete="current-password" placeholder="Contraseña" required></label>
@@ -423,7 +423,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
   <div class="brand">
     <div class="brand-left">
       <h1>Turnos La Amistad</h1>
-      <span class="ver-badge">v52</span>
+      <span class="ver-badge">v53</span>
     </div>
     <div class="brand-right">
       <span class="user-pill" id="user-pill" hidden></span>
@@ -474,7 +474,7 @@ const firebaseConfig = {
   measurementId: "G-N8S5W22WMY"
 };
 
-const APP_VERSION = 'v52';
+const APP_VERSION = 'v53';
 const SESSION_KEY = 'turnos-amistad-session';
 const PENDING_KEY = 'turnos-amistad-pending';
 
@@ -2103,6 +2103,262 @@ function openFeriadoModal(k){
   }
 }
 
+/* ---------- Asistente IA para cambios en el cronograma ---------- */
+const AI_KEY_STORAGE = 'turnos-amistad-gemini-key';
+
+function parseAICommandsLocal(text) {
+  const actions = [];
+  const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const parts = String(text || '').split(/(?:\n|;|(?:\s+y\s+(?=(?:el|la|hoy|manana|mañana|pasado|pone|pon|dale|dar|pasa|pasar|cambia|cambiar|bloquea|bloquear|desbloquea|desbloquear|agrega|agregar|nota|feriado|vacaciones|saca|sacar))))/i).map(x => x.trim()).filter(Boolean);
+
+  const resolveDate = (seg) => {
+    const n = norm(seg);
+    if (/\bpasado manana\b/.test(n)) { const d = new Date(today); d.setDate(d.getDate() + 2); return key(d); }
+    if (/\bmanana\b/.test(n)) { const d = new Date(today); d.setDate(d.getDate() + 1); return key(d); }
+    if (/\bhoy\b/.test(n)) return key(today);
+    const dm = n.match(/\b(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?\b/);
+    if (dm) {
+      const dd = +dm[1], mm = +dm[2] - 1;
+      const yy = dm[3] ? (+dm[3] < 100 ? 2000 + +dm[3] : +dm[3]) : Y;
+      return key(new Date(yy, mm, dd, 12, 0, 0));
+    }
+    const dayNum = n.match(/\b(?:el|dia|del)\s+(\d{1,2})\b/);
+    if (dayNum) return key(new Date(Y, M, +dayNum[1], 12, 0, 0));
+    const wdNames = ['lunes','martes','miercoles','jueves','viernes','sabado','domingo'];
+    for (let i = 0; i < 7; i++) {
+      if (new RegExp('\\b' + wdNames[i] + '\\b').test(n)) {
+        const base = selKey ? fromKey(selKey) : new Date(today);
+        const cur = new Date(base);
+        for (let k = 0; k < 7; k++) {
+          if (dow(cur) === i) return key(cur);
+          cur.setDate(cur.getDate() + 1);
+        }
+      }
+    }
+    return selKey || key(today);
+  };
+
+  const findPerson = (seg) => {
+    const n = norm(seg);
+    return S.people.find(p => new RegExp('\\b' + norm(p.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(n)) || null;
+  };
+
+  parts.forEach(seg => {
+    const n = norm(seg);
+    const dk = resolveDate(seg);
+    const p = findPerson(seg);
+
+    // Vacaciones con rango
+    if (/\bvacaciones\b|\blicencia anual\b/.test(n) && p) {
+      const rng = n.match(/\bdel?\s+(\d{1,2})(?:[\/\-](\d{1,2}))?\s+al?\s+(\d{1,2})(?:[\/\-](\d{1,2}))?/);
+      if (rng) {
+        const d1 = key(new Date(Y, rng[2] ? +rng[2] - 1 : M, +rng[1], 12, 0, 0));
+        const d2 = key(new Date(Y, rng[4] ? +rng[4] - 1 : (rng[2] ? +rng[2] - 1 : M), +rng[3], 12, 0, 0));
+        actions.push({ type: 'vacaciones', pid: p.id, desde: d1, hasta: d2, label: 'Licencia anual', desc: `Vacaciones para ${p.name} del ${d1} al ${d2}` });
+        return;
+      }
+      actions.push({ type: 'set_state', date: dk, pid: p.id, st: 'VAC', desc: `${dk}: Vacaciones para ${p.name}` });
+      return;
+    }
+    if (/\bdesbloquear\b/.test(n)) {
+      actions.push({ type: 'lock', date: dk, locked: false, desc: `${dk}: Desbloquear día` });
+      return;
+    }
+    if (/\bbloquear\b|\bbloquea\b/.test(n)) {
+      actions.push({ type: 'lock', date: dk, locked: true, desc: `${dk}: Bloquear día` });
+      return;
+    }
+    const notaM = seg.match(/(?:nota|observaci[oó]n)\s*[:\-]?\s*(.+)$/i);
+    if (notaM && !p) {
+      actions.push({ type: 'note', date: dk, text: notaM[1].trim(), desc: `${dk}: Guardar nota "${notaM[1].trim()}"` });
+      return;
+    }
+    const ferM = seg.match(/feriado\s*[:\-]?\s*(.+)$/i);
+    if (ferM && !p) {
+      actions.push({ type: 'feriado', date: dk, name: ferM[1].trim() || 'Feriado', desc: `${dk}: Marcar feriado "${ferM[1].trim() || 'Feriado'}"` });
+      return;
+    }
+    if (!p) return;
+
+    if (/\bfranco\b/.test(n)) {
+      actions.push({ type: 'set_state', date: dk, pid: p.id, st: 'F', desc: `${dk}: Dar franco a ${p.name}` });
+      return;
+    }
+    if (/\bausente\b|\bsacar\b|\bsaca\b/.test(n)) {
+      actions.push({ type: 'set_state', date: dk, pid: p.id, st: 'A', desc: `${dk}: Marcar ausente a ${p.name}` });
+      return;
+    }
+    if (/\bmedica\b|\blicencia\b/.test(n)) {
+      actions.push({ type: 'set_state', date: dk, pid: p.id, st: 'MED', desc: `${dk}: Licencia médica para ${p.name}` });
+      return;
+    }
+    if (/\bestudio\b/.test(n)) {
+      actions.push({ type: 'set_state', date: dk, pid: p.id, st: 'EST', desc: `${dk}: Día de estudio para ${p.name}` });
+      return;
+    }
+
+    const cjM = n.match(/\bcaja\s+(\d{1,2})\b/);
+    const shM = /\bmanana\b/.test(n.replace(/\bpasado manana\b|\bmanana\b(?=\s|$)/, '')) ? null : null;
+    const turnSh = /\bturno\s+manana\b|\ba la manana\b/.test(n) ? 'M' : (/\bturno\s+tarde\b|\ba la tarde\b/.test(n) ? 'T' : null);
+    const hrM = n.match(/\b(\d{1,2}(?::\d{2})?)\s*(?:a|hasta|\-)\s*(\d{1,2}(?::\d{2})?)\b/);
+    const padH = t => t.includes(':') ? t.split(':').map(x => pad(+x)).join(':') : `${pad(+t)}:00`;
+    if (cjM || turnSh || hrM || /\btrabaja\b/.test(n)) {
+      const act = { type: 'set_work', date: dk, pid: p.id };
+      if (cjM) act.caja = +cjM[1];
+      if (turnSh) act.sh = turnSh;
+      if (hrM) { act.ini = padH(hrM[1]); act.fin = padH(hrM[2]); }
+      const det = [act.sh ? `turno ${SHN[act.sh]}` : '', act.caja ? `Caja ${act.caja}` : '', act.ini ? `${act.ini}-${act.fin}` : ''].filter(Boolean).join(', ');
+      act.desc = `${dk}: ${p.name} → ${det || 'Trabaja'}`;
+      actions.push(act);
+    }
+  });
+  return actions;
+}
+
+async function parseAICommandsGemini(text, apiKey) {
+  const sys = `Sos un asistente para Turnos La Amistad. Hoy es ${key(today)}. Mes visible: ${MESES[M]} ${Y}.
+Personal: ${JSON.stringify(S.people.map(p => ({ id: p.id, name: p.name, shift: p.shift, caja: p.caja, ini: p.ini, fin: p.fin })))}.
+Cajas: 1 a ${S.cajas}.
+Convertí la instrucción del usuario en un JSON con la clave "actions" (array de objetos):
+- {"type":"set_state","date":"YYYY-MM-DD","pid":"...","st":"F|A|VAC|MED|EST","desc":"resumen corto"}
+- {"type":"set_work","date":"YYYY-MM-DD","pid":"...","sh":"M|T (opcional)","caja":number (opcional),"ini":"HH:MM (opcional)","fin":"HH:MM (opcional)","desc":"resumen corto"}
+- {"type":"vacaciones","pid":"...","desde":"YYYY-MM-DD","hasta":"YYYY-MM-DD","label":"Licencia anual","desc":"resumen corto"}
+- {"type":"lock","date":"YYYY-MM-DD","locked":true|false,"desc":"resumen corto"}
+- {"type":"note","date":"YYYY-MM-DD","text":"...","desc":"resumen corto"}
+- {"type":"feriado","date":"YYYY-MM-DD","name":"...","desc":"resumen corto"}`;
+
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: sys + '\n\nInstrucción: ' + text }] }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
+    })
+  });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const data = await res.json();
+  const raw = data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts[0].text;
+  const parsed = JSON.parse(raw || '{}');
+  return Array.isArray(parsed.actions) ? parsed.actions : [];
+}
+
+function executeAIActions(actions) {
+  if (!Array.isArray(actions) || !actions.length) return 0;
+  pushUndo();
+  let count = 0;
+  actions.forEach(act => {
+    if (!act || !act.type) return;
+    if (act.type === 'set_state' && act.date && act.pid) {
+      setOv(fromKey(act.date), act.pid, { st: act.st || 'F' }, true);
+      count++;
+    } else if (act.type === 'set_work' && act.date && act.pid) {
+      const d = fromKey(act.date);
+      const cur = plan(d).rows.find(x => x.p.id === act.pid);
+      const dw = dow(d), w = S.week[dw];
+      const sh = act.sh || (cur && cur.sh) || (cur && cur.p.shift !== 'V' ? cur.p.shift : 'M');
+      const caja = +act.caja || (cur && cur.caja) || 1;
+      const ini = act.ini || (cur && cur.ini) || (w['h' + sh] && w['h' + sh][0]) || '08:00';
+      const fin = act.fin || (cur && cur.fin) || (w['h' + sh] && w['h' + sh][1]) || '16:00';
+      setOv(d, act.pid, { st: 'W', sh, caja, ini, fin, ac: !!(cur && cur.ac) }, true);
+      count++;
+    } else if (act.type === 'vacaciones' && act.pid && act.desde && act.hasta) {
+      S.vacaciones = S.vacaciones || [];
+      S.vacaciones.push({ id: 'vac_' + Math.random().toString(36).slice(2, 8), pid: act.pid, desde: act.desde, hasta: act.hasta, label: act.label || 'Licencia anual' });
+      count++;
+    } else if (act.type === 'lock' && act.date) {
+      S.locked = S.locked || {};
+      if (act.locked) S.locked[act.date] = true;
+      else delete S.locked[act.date];
+      count++;
+    } else if (act.type === 'note' && act.date) {
+      S.notas = S.notas || {};
+      if (act.text) S.notas[act.date] = act.text;
+      else delete S.notas[act.date];
+      count++;
+    } else if (act.type === 'feriado' && act.date) {
+      S.feriados = S.feriados || {};
+      S.feriados[act.date] = { name: act.name || 'Feriado' };
+      count++;
+    }
+  });
+  commit();
+  return count;
+}
+
+function openAIAssistantModal() {
+  if (!hasPerm('editar_turnos')) { toast('Sin permiso para editar turnos'); return; }
+  let savedKey = '';
+  try { savedKey = localStorage.getItem(AI_KEY_STORAGE) || ''; } catch (e) {}
+  let pendingActions = [];
+
+  const s = sheet(`
+    <h3>✨ Asistente IA de Cronograma</h3>
+    <p style="margin:0;font-size:13px;color:var(--muted);">Escribí los cambios en español y revisá la vista previa antes de aplicar.</p>
+    <textarea id="ai-prompt" rows="3" placeholder="Ej: El viernes 12 dale franco a Juli y pasá a Flor a caja 3&#10;Ej: Poné a Maxi de vacaciones del 15 al 20" style="font-size:14px;padding:8px;border-radius:8px;border:1px solid var(--line);width:100%;resize:vertical;"></textarea>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <button type="button" class="btn primary" id="ai-parse">🔍 Interpretar cambios</button>
+      <span id="ai-mode-lbl" style="font-size:12px;color:var(--muted);">${savedKey ? 'Modo: Gemini IA ✨' : 'Modo: Intérprete local (sin API Key)'}</span>
+    </div>
+    ${isMaster() ? `<details style="font-size:12.5px;color:var(--muted);">
+      <summary style="cursor:pointer;font-weight:600;">⚙️ Configurar Gemini API Key (opcional, solo Master)</summary>
+      <div style="display:flex;gap:6px;margin-top:6px;">
+        <input type="password" id="ai-key" value="${esc(savedKey)}" placeholder="Pegá tu Gemini API Key..." style="flex:1;">
+        <button type="button" class="btn small" id="ai-key-save">Guardar</button>
+      </div>
+    </details>` : ''}
+    <div id="ai-preview" style="display:none;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;">
+      <strong style="font-size:13px;">Cambios detectados:</strong>
+      <ul id="ai-list" style="margin:6px 0;padding-left:18px;font-size:13px;"></ul>
+      <button type="button" class="btn primary small" id="ai-apply">✅ Aplicar cambios</button>
+    </div>
+    <button type="button" class="btn" id="ai-close">Cerrar</button>
+  `);
+
+  const keySave = s.querySelector('#ai-key-save');
+  if (keySave) {
+    keySave.onclick = () => {
+      const v = s.querySelector('#ai-key').value.trim();
+      try {
+        if (v) localStorage.setItem(AI_KEY_STORAGE, v);
+        else localStorage.removeItem(AI_KEY_STORAGE);
+      } catch (e) {}
+      savedKey = v;
+      s.querySelector('#ai-mode-lbl').textContent = v ? 'Modo: Gemini IA ✨' : 'Modo: Intérprete local (sin API Key)';
+      toast(v ? 'API Key guardada en este dispositivo' : 'API Key eliminada');
+    };
+  }
+
+  s.querySelector('#ai-parse').onclick = async () => {
+    const txt = s.querySelector('#ai-prompt').value.trim();
+    if (!txt) { toast('Escribí qué cambios querés hacer'); return; }
+    const btn = s.querySelector('#ai-parse');
+    btn.disabled = true; btn.textContent = 'Analizando…';
+    try {
+      pendingActions = savedKey ? await parseAICommandsGemini(txt, savedKey) : parseAICommandsLocal(txt);
+    } catch (err) {
+      toast('Error con Gemini, usando intérprete local');
+      pendingActions = parseAICommandsLocal(txt);
+    }
+    btn.disabled = false; btn.textContent = '🔍 Interpretar cambios';
+    const prevEl = s.querySelector('#ai-preview');
+    const listEl = s.querySelector('#ai-list');
+    if (!pendingActions.length) {
+      prevEl.style.display = 'none';
+      toast('No pude detectar acciones claras. Probá indicando nombre, acción y fecha.');
+      return;
+    }
+    listEl.innerHTML = pendingActions.map(a => `<li>${esc(a.desc || a.type)}</li>`).join('');
+    prevEl.style.display = 'block';
+  };
+
+  s.querySelector('#ai-apply').onclick = () => {
+    const n = executeAIActions(pendingActions);
+    close();
+    toast(`✅ ${n} cambio${n > 1 ? 's' : ''} aplicado${n > 1 ? 's' : ''} (Ctrl+Z para deshacer)`);
+  };
+  s.querySelector('#ai-close').onclick = close;
+}
+
 /* ---------- vistas ---------- */
 const VIEW_PERM = {
   cal: 'ver_cal',
@@ -2265,6 +2521,7 @@ function renderCal(){
     ${canExp?'<button class="btn primary" id="xls">Descargar Excel</button>':''}
     ${canRot?'<button class="btn" id="rot">Rotar cajas</button>':''}
     ${canEdit?'<button class="btn" id="vac-btn">✈️ Vacaciones</button>':''}
+    ${canEdit?'<button class="btn" id="ai-btn">✨ Asistente IA</button>':''}
     ${canRot?'<button class="btn" id="reset">Regenerar mes</button>':''}
   </div>`;
   if(pr.length){
@@ -2306,6 +2563,7 @@ function renderCal(){
   main.querySelectorAll('[data-mcx]').forEach(b=>b.onclick=()=>{const x=mc[+b.dataset.mcx];selKey=key(x.d);renderCal();document.getElementById('detail').scrollIntoView({behavior:'smooth',block:'start'})});
   const rotBtn=document.getElementById('rot');if(rotBtn)rotBtn.onclick=openRotarModal;
   const vacBtn=document.getElementById('vac-btn');if(vacBtn)vacBtn.onclick=openVacacionesModal;
+  const aiBtn=document.getElementById('ai-btn');if(aiBtn)aiBtn.onclick=openAIAssistantModal;
   const xlsBtn=document.getElementById('xls');if(xlsBtn)xlsBtn.onclick=exportXlsx;
   const rb=document.getElementById('reset');
   if(rb) rb.onclick=()=>{
