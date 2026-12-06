@@ -1,7 +1,7 @@
 # Turnos La Amistad — Mapa del Código (CODE_INDEX)
 
 > **Propósito:** Mapa de referencia rápida para no tener que leer todo `public/index.html` (~3550 líneas) en cada cambio.
-> **Última versión documentada:** `v55` (ver `APP_VERSION` y `.ver-badge` en `public/index.html`).
+> **Última versión documentada:** `v56` (ver `APP_VERSION` y `.ver-badge` en `public/index.html`).
 
 ---
 

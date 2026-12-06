@@ -406,7 +406,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
 
 <div id="auth-screen" class="auth-screen" hidden>
   <form class="auth-card" id="login-form" autocomplete="on">
-    <h2><span>Turnos La Amistad</span><span class="ver-badge">v55</span></h2>
+    <h2><span>Turnos La Amistad</span><span class="ver-badge">v56</span></h2>
     <p style="margin:0;color:var(--muted);font-size:13.5px;">Ingresá con tu usuario y contraseña para continuar.</p>
     <label>Usuario<input type="text" id="login-user" autocomplete="username" placeholder="Ej: maxi" required></label>
     <label>Contraseña<input type="password" id="login-pass" autocomplete="current-password" placeholder="Contraseña" required></label>
@@ -423,7 +423,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
   <div class="brand">
     <div class="brand-left">
       <h1>Turnos La Amistad</h1>
-      <span class="ver-badge">v55</span>
+      <span class="ver-badge">v56</span>
     </div>
     <div class="brand-right">
       <span class="user-pill" id="user-pill" hidden></span>
@@ -474,7 +474,7 @@ const firebaseConfig = {
   measurementId: "G-N8S5W22WMY"
 };
 
-const APP_VERSION = 'v55';
+const APP_VERSION = 'v56';
 const SESSION_KEY = 'turnos-amistad-session';
 const PENDING_KEY = 'turnos-amistad-pending';
 
@@ -2240,27 +2240,40 @@ async function parseAICommandsGemini(text, apiKey) {
 Personal: ${JSON.stringify(S.people.map(p => ({ id: p.id, name: p.name, shift: p.shift, caja: p.caja, ini: p.ini, fin: p.fin })))}.
 Cajas: 1 a ${S.cajas}.
 Si el usuario pide un rango de fechas (ej: del 18 al 24), generá una acción por cada día del rango.
+Si pide horario cortado (2 tramos en el día, ej: 9:30 a 13:30 y 17:30 a 21:30), incluí "x":{"sh":"T","caja":number,"ini":"HH:MM","fin":"HH:MM"} dentro de set_work.
 Convertí la instrucción del usuario en un JSON con la clave "actions" (array de objetos):
 - {"type":"set_state","date":"YYYY-MM-DD","pid":"...","st":"F|A|VAC|MED|EST","desc":"resumen corto"}
-- {"type":"set_work","date":"YYYY-MM-DD","pid":"...","sh":"M|T (opcional)","caja":number (opcional),"ini":"HH:MM (opcional)","fin":"HH:MM (opcional)","ac":true|false (opcional, si pide atención al cliente usar ac:true y caja ${S.cajasAC&&S.cajasAC[0]?S.cajasAC[0]:7}),"desc":"resumen corto"}
+- {"type":"set_work","date":"YYYY-MM-DD","pid":"...","sh":"M|T (opcional)","caja":number (opcional),"ini":"HH:MM (opcional)","fin":"HH:MM (opcional)","ac":true|false (opcional, si pide atención al cliente usar ac:true y caja ${S.cajasAC&&S.cajasAC[0]?S.cajasAC[0]:7}),"x":{"sh":"M|T","caja":number,"ini":"HH:MM","fin":"HH:MM"} (opcional, segundo tramo para horario cortado),"desc":"resumen corto"}
 - {"type":"vacaciones","pid":"...","desde":"YYYY-MM-DD","hasta":"YYYY-MM-DD","label":"Licencia anual","desc":"resumen corto"}
 - {"type":"lock","date":"YYYY-MM-DD","locked":true|false,"desc":"resumen corto"}
 - {"type":"note","date":"YYYY-MM-DD","text":"...","desc":"resumen corto"}
 - {"type":"feriado","date":"YYYY-MM-DD","name":"...","desc":"resumen corto"}`;
 
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: sys + '\n\nInstrucción: ' + text }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
-    })
+  const body = JSON.stringify({
+    contents: [{ role: 'user', parts: [{ text: sys + '\n\nInstrucción: ' + text }] }],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
   });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  const data = await res.json();
-  const raw = data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts[0].text;
-  const parsed = JSON.parse(raw || '{}');
-  return Array.isArray(parsed.actions) ? parsed.actions : [];
+  const endpoints = apiKey.startsWith('AQ.')
+    ? [
+        { url: `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, headers: { 'Content-Type': 'application/json' } },
+        { url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey } }
+      ]
+    : [
+        { url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, headers: { 'Content-Type': 'application/json' } }
+      ];
+
+  let lastErr = null;
+  for (const ep of endpoints) {
+    const res = await fetch(ep.url, { method: 'POST', headers: ep.headers, body });
+    if (res.ok) {
+      const data = await res.json();
+      const raw = data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts[0].text;
+      const parsed = JSON.parse(raw || '{}');
+      return Array.isArray(parsed.actions) ? parsed.actions : [];
+    }
+    lastErr = new Error('HTTP ' + res.status);
+  }
+  throw lastErr || new Error('Error de conexión');
 }
 
 function executeAIActions(actions) {
@@ -2280,7 +2293,11 @@ function executeAIActions(actions) {
       const caja = +act.caja || (cur && cur.caja) || 1;
       const ini = act.ini || (cur && cur.ini) || (w['h' + sh] && w['h' + sh][0]) || '08:00';
       const fin = act.fin || (cur && cur.fin) || (w['h' + sh] && w['h' + sh][1]) || '16:00';
-      setOv(d, act.pid, { st: 'W', sh, caja, ini, fin, ac: act.ac !== undefined ? !!act.ac : !!(cur && cur.ac) }, true);
+      const ovVal = { st: 'W', sh, caja, ini, fin, ac: act.ac !== undefined ? !!act.ac : !!(cur && cur.ac) };
+      if (act.x && act.x.ini && act.x.fin) {
+        ovVal.x = { sh: act.x.sh || (mins(act.x.ini) < 780 ? 'M' : 'T'), caja: +act.x.caja || caja, ini: act.x.ini, fin: act.x.fin };
+      }
+      setOv(d, act.pid, ovVal, true);
       count++;
     } else if (act.type === 'vacaciones' && act.pid && act.desde && act.hasta) {
       S.vacaciones = S.vacaciones || [];
@@ -2357,7 +2374,7 @@ function openAIAssistantModal() {
     try {
       pendingActions = savedKey ? await parseAICommandsGemini(txt, savedKey) : parseAICommandsLocal(txt);
     } catch (err) {
-      toast('Error con Gemini, usando intérprete local');
+      toast(`Error con Gemini (${err.message || 'red'}), usando intérprete local`);
       pendingActions = parseAICommandsLocal(txt);
     }
     btn.disabled = false; btn.textContent = '🔍 Interpretar cambios';
