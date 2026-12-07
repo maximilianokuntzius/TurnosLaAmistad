@@ -406,7 +406,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
 
 <div id="auth-screen" class="auth-screen" hidden>
   <form class="auth-card" id="login-form" autocomplete="on">
-    <h2><span>Turnos La Amistad</span><span class="ver-badge">v59</span></h2>
+    <h2><span>Turnos La Amistad</span><span class="ver-badge">v60</span></h2>
     <p style="margin:0;color:var(--muted);font-size:13.5px;">Ingresá con tu usuario y contraseña para continuar.</p>
     <label>Usuario<input type="text" id="login-user" autocomplete="username" placeholder="Ej: maxi" required></label>
     <label>Contraseña<input type="password" id="login-pass" autocomplete="current-password" placeholder="Contraseña" required></label>
@@ -423,7 +423,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
   <div class="brand">
     <div class="brand-left">
       <h1>Turnos La Amistad</h1>
-      <span class="ver-badge">v59</span>
+      <span class="ver-badge">v60</span>
     </div>
     <div class="brand-right">
       <span class="user-pill" id="user-pill" hidden></span>
@@ -474,7 +474,7 @@ const firebaseConfig = {
   measurementId: "G-N8S5W22WMY"
 };
 
-const APP_VERSION = 'v59';
+const APP_VERSION = 'v60';
 const SESSION_KEY = 'turnos-amistad-session';
 const PENDING_KEY = 'turnos-amistad-pending';
 
@@ -2270,22 +2270,18 @@ Convertí la instrucción del usuario en un JSON con la clave "actions" (array d
     }
   }
 
+  const cleanKey = String(apiKey || '').trim();
   const body = JSON.stringify({
     contents: [{ role: 'user', parts: [{ text: fullPrompt }] }],
     generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
   });
-  const endpoints = apiKey.startsWith('AQ.')
-    ? [
-        { url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey } },
-        { url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent`, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey } }
-      ]
-    : [
-        { url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, headers: { 'Content-Type': 'application/json' } }
-      ];
+  const models = ['gemini-2.5-flash', 'gemini-flash-latest'];
+  const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': cleanKey };
 
   let lastErr = null;
-  for (const ep of endpoints) {
-    const res = await fetch(ep.url, { method: 'POST', headers: ep.headers, body });
+  for (const modelo of models) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`;
+    const res = await fetch(url, { method: 'POST', headers, body });
     if (res.ok) {
       const data = await res.json();
       const raw = data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts[0].text;

@@ -14,21 +14,15 @@ exports.handler = async (event) => {
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
     });
-    const endpoints = apiKey.startsWith('AQ.')
-      ? [
-          { url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey } },
-          { url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent`, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey } },
-          { url: `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, headers: { 'Content-Type': 'application/json' } }
-        ]
-      : [
-          { url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, headers: { 'Content-Type': 'application/json' } },
-          { url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`, headers: { 'Content-Type': 'application/json' } }
-        ];
+    const cleanKey = String(apiKey || '').trim();
+    const models = ['gemini-2.5-flash', 'gemini-flash-latest'];
+    const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': cleanKey };
 
     let lastStatus = 500;
     let lastText = '';
-    for (const ep of endpoints) {
-      const res = await fetch(ep.url, { method: 'POST', headers: ep.headers, body });
+    for (const modelo of models) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`;
+      const res = await fetch(url, { method: 'POST', headers, body });
       if (res.ok) {
         const data = await res.json();
         return {
