@@ -17,10 +17,12 @@ exports.handler = async (event) => {
     const endpoints = apiKey.startsWith('AQ.')
       ? [
           { url: `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, headers: { 'Content-Type': 'application/json' } },
+          { url: `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`, headers: { 'Content-Type': 'application/json' } },
           { url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey } }
         ]
       : [
-          { url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, headers: { 'Content-Type': 'application/json' } }
+          { url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, headers: { 'Content-Type': 'application/json' } },
+          { url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`, headers: { 'Content-Type': 'application/json' } }
         ];
 
     let lastStatus = 500;

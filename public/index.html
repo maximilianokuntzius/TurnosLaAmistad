@@ -406,7 +406,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
 
 <div id="auth-screen" class="auth-screen" hidden>
   <form class="auth-card" id="login-form" autocomplete="on">
-    <h2><span>Turnos La Amistad</span><span class="ver-badge">v57</span></h2>
+    <h2><span>Turnos La Amistad</span><span class="ver-badge">v58</span></h2>
     <p style="margin:0;color:var(--muted);font-size:13.5px;">Ingresá con tu usuario y contraseña para continuar.</p>
     <label>Usuario<input type="text" id="login-user" autocomplete="username" placeholder="Ej: maxi" required></label>
     <label>Contraseña<input type="password" id="login-pass" autocomplete="current-password" placeholder="Contraseña" required></label>
@@ -423,7 +423,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
   <div class="brand">
     <div class="brand-left">
       <h1>Turnos La Amistad</h1>
-      <span class="ver-badge">v57</span>
+      <span class="ver-badge">v58</span>
     </div>
     <div class="brand-right">
       <span class="user-pill" id="user-pill" hidden></span>
@@ -474,7 +474,7 @@ const firebaseConfig = {
   measurementId: "G-N8S5W22WMY"
 };
 
-const APP_VERSION = 'v57';
+const APP_VERSION = 'v58';
 const SESSION_KEY = 'turnos-amistad-session';
 const PENDING_KEY = 'turnos-amistad-pending';
 
@@ -2264,7 +2264,7 @@ Convertí la instrucción del usuario en un JSON con la clave "actions" (array d
         return Array.isArray(parsed.actions) ? parsed.actions : [];
       }
       const errBody = await pRes.json().catch(() => ({}));
-      if (pRes.status !== 404) throw new Error(errBody.error || ('HTTP ' + pRes.status));
+      if (pRes.status !== 404) throw new Error((errBody.error || ('HTTP ' + pRes.status)) + (errBody.detail ? ': ' + errBody.detail.slice(0, 120) : ''));
     } catch (e) {
       if (e && e.message && e.message.startsWith('HTTP ')) throw e;
     }
@@ -2395,7 +2395,7 @@ function openAIAssistantModal() {
     try {
       pendingActions = savedKey ? await parseAICommandsGemini(txt, savedKey) : parseAICommandsLocal(txt);
     } catch (err) {
-      toast(`Error con Gemini (${err.message || 'red'}), usando intérprete local`);
+      s.querySelector('#ai-mode-lbl').innerHTML = `<span style="color:var(--danger);">Error Gemini: ${esc(err.message || 'red')} (usando local)</span>`;
       pendingActions = parseAICommandsLocal(txt);
     }
     btn.disabled = false; btn.textContent = '🔍 Interpretar cambios';
