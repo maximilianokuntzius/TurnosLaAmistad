@@ -406,7 +406,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
 
 <div id="auth-screen" class="auth-screen" hidden>
   <form class="auth-card" id="login-form" autocomplete="on">
-    <h2><span>Turnos La Amistad</span><span class="ver-badge">v63</span></h2>
+    <h2><span>Turnos La Amistad</span><span class="ver-badge">v64</span></h2>
     <p style="margin:0;color:var(--muted);font-size:13.5px;">Ingresá con tu usuario y contraseña para continuar.</p>
     <label>Usuario<input type="text" id="login-user" autocomplete="username" placeholder="Ej: maxi" required></label>
     <label>Contraseña<input type="password" id="login-pass" autocomplete="current-password" placeholder="Contraseña" required></label>
@@ -423,7 +423,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
   <div class="brand">
     <div class="brand-left">
       <h1>Turnos La Amistad</h1>
-      <span class="ver-badge">v63</span>
+      <span class="ver-badge">v64</span>
     </div>
     <div class="brand-right">
       <span class="user-pill" id="user-pill" hidden></span>
@@ -474,7 +474,7 @@ const firebaseConfig = {
   measurementId: "G-N8S5W22WMY"
 };
 
-const APP_VERSION = 'v63';
+const APP_VERSION = 'v64';
 const SESSION_KEY = 'turnos-amistad-session';
 const PENDING_KEY = 'turnos-amistad-pending';
 
@@ -1209,6 +1209,22 @@ function mismaCaja(){
       out.push({d,txt:`${SHN[x.sh]} caja ${x.c}: ${[...new Set(names)].join(' + ')}`});
     }
   });
+  return out;
+}
+function personaDobleCajaRows(d){
+  const out=[];
+  plan(d).rows.forEach(r=>{
+    if(r.st!=='W'||!r.x||!r.ini||!r.fin||!r.x.ini||!r.x.fin)return;
+    const c1=+r.caja||1,c2=+r.x.caja||1;
+    if(c1===c2)return;
+    const a1=mins(r.ini),b1=mins(r.fin),a2=mins(r.x.ini),b2=mins(r.x.fin);
+    if(a1<b2&&a2<b1)out.push({d,p:r.p,txt:`${r.p.name}: Caja ${c1} y Caja ${c2} al mismo tiempo`});
+  });
+  return out;
+}
+function personaDobleCaja(){
+  const out=[];
+  monthDays().forEach(d=>out.push(...personaDobleCajaRows(d)));
   return out;
 }
 function reglasFallidas(){
@@ -2573,6 +2589,7 @@ function renderCal(){
   const lh=lowHours();
   const rf=reglasFallidas();
   const mc=mismaCaja();
+  const pd=personaDobleCaja();
   const canEdit=hasPerm('editar_turnos');
   const canRot=hasPerm('rotar');
   const canExp=hasPerm('exportar');
@@ -2594,6 +2611,9 @@ function renderCal(){
   }
   if(mc.length){
     h+=`<div class="alert warn"><div><b>${mc.length} caso${mc.length>1?'s':''} de dos personas en la misma caja y turno este mes.</b> Tocá uno para ver ese día.</div><div class="chips">${mc.map((x,i)=>`<button class="chip warn" data-mcx="${i}">${dayLabel(x.d)} · ${esc(x.txt)}</button>`).join('')}</div></div>`;
+  }
+  if(pd.length){
+    h+=`<div class="alert"><div><b>${pd.length} caso${pd.length>1?'s':''} de una misma persona en dos cajas al mismo tiempo este mes.</b> Tocá uno para ver ese día.</div><div class="chips">${pd.map((x,i)=>`<button class="chip" data-pdx="${i}">${dayLabel(x.d)} · ${esc(x.txt)}</button>`).join('')}</div></div>`;
   }
   h+=`<div class="cal">${DOWS.map(x=>`<div class="dow">${x}</div>`).join('')}`;
   const first=new Date(Y,M,1, 12,0,0);const start=new Date(first);start.setDate(1-dow(first));
@@ -2620,6 +2640,7 @@ function renderCal(){
   main.querySelectorAll('[data-lh]').forEach(b=>b.onclick=()=>{const x=lh[+b.dataset.lh];selKey=key(x.d);renderCal();document.getElementById('detail').scrollIntoView({behavior:'smooth',block:'start'})});
   main.querySelectorAll('[data-rgx]').forEach(b=>b.onclick=()=>{const x=rf[+b.dataset.rgx];selKey=key(x.d);renderCal();document.getElementById('detail').scrollIntoView({behavior:'smooth',block:'start'})});
   main.querySelectorAll('[data-mcx]').forEach(b=>b.onclick=()=>{const x=mc[+b.dataset.mcx];selKey=key(x.d);renderCal();document.getElementById('detail').scrollIntoView({behavior:'smooth',block:'start'})});
+  main.querySelectorAll('[data-pdx]').forEach(b=>b.onclick=()=>{const x=pd[+b.dataset.pdx];selKey=key(x.d);renderCal();document.getElementById('detail').scrollIntoView({behavior:'smooth',block:'start'})});
   const rotBtn=document.getElementById('rot');if(rotBtn)rotBtn.onclick=openRotarModal;
   const vacBtn=document.getElementById('vac-btn');if(vacBtn)vacBtn.onclick=openVacacionesModal;
   const aiBtn=document.getElementById('ai-btn');if(aiBtn)aiBtn.onclick=openAIAssistantModal;
@@ -2659,7 +2680,10 @@ function buildDayTableHTML(d, isExport = false, readOnly = false) {
         const isExt = isExtra(r, w, dw, isFer);
         items.push({r,isExtSlot:false,ini:r.ini,fin:r.fin,note:r.auto&&r.cubre?`Cubre a ${r.cubre}`:'', extra: isExt});
       }
-      if(r.st==='W'&&r.x&&r.x.sh===sh&&(+r.x.caja||1)===cj)items.push({r,isExtSlot:true,ini:r.x.ini,fin:r.x.fin,note:r.x.pat?((S.cajasAC||[]).includes(+r.x.caja||1)?'AT. CLIENTE':''):'Extiende', extra: !r.x.pat});
+      if(r.st==='W'&&r.x&&r.x.sh===sh&&(+r.x.caja||1)===cj){
+        const hasExt = calcExtraMins(r, r.p, w, dw, isFer) > 0;
+        items.push({r,isExtSlot:true,ini:r.x.ini,fin:r.x.fin,note:r.x.pat?((S.cajasAC||[]).includes(+r.x.caja||1)?'AT. CLIENTE':''):(hasExt?'Extiende':''), extra: !r.x.pat && hasExt});
+      }
     });
     
     let htmlContent = items.map(it=>{
@@ -2720,6 +2744,8 @@ function buildDayTableHTML(d, isExport = false, readOnly = false) {
   if(w.T && c.T<w.nT) notesHtml += `<div class="footer-row" style="color:#b91c1c; font-weight:700; margin-top:8px;">⚠ FALTAN ${w.nT-c.T} EN TARDE</div>`;
   if(!isExport){
     if(isDayLocked(k)) notesHtml += `<div class="footer-row no-export no-print" style="color:#475569; font-weight:700; margin-top:8px;">🔒 DÍA BLOQUEADO (no se modifica al rotar cajas)</div>`;
+    const pdRows=personaDobleCajaRows(d);
+    if(pdRows.length) notesHtml += `<div class="footer-row no-export" style="color:#b91c1c; font-weight:700; margin-top:8px;">⚠ MISMA PERSONA EN DOS CAJAS AL MISMO TIEMPO: ${pdRows.map(x=>esc(x.txt)).join(' · ')}</div>`;
     const lw=lowHourRows(d);
     if(lw.length) notesHtml += `<div class="footer-row no-export" style="color:#b45309; font-weight:700; margin-top:8px;">⏱ MENOS HORAS: ${lw.map(x=>`${esc(x.p.name)} (${fmtMins(x.worked)} de ${fmtMins(x.need)})`).join(', ')}</div>`;
   }
@@ -3210,7 +3236,11 @@ function renderPer(){
     return true;
   });
 
-  h+=`<div class="cards" id="per-cards-list">${filteredPeople.map(p=>`<div class="pc" data-id="${p.id}" id="pc-${p.id}">
+  let collapsedSet=new Set();
+  try{const rawCol=localStorage.getItem('turnos-amistad-per-collapsed');if(rawCol)collapsedSet=new Set(JSON.parse(rawCol));}catch(e){}
+  const saveCollapsed=()=>{try{localStorage.setItem('turnos-amistad-per-collapsed',JSON.stringify([...collapsedSet]));}catch(e){}};
+
+  h+=`<div class="cards" id="per-cards-list">${filteredPeople.map(p=>`<div class="pc${collapsedSet.has(p.id)?' collapsed':''}" data-id="${p.id}" id="pc-${p.id}">
       <div class="pc-head">
         <div class="pc-head-left">
           <b>${esc(p.name)}</b>
@@ -3265,17 +3295,24 @@ function renderPer(){
     <div class="actions"><button class="btn primary" id="add">Agregar persona</button></div>`;
   main.innerHTML=h;
 
-  // Interacción de acordeones
+  // Interacción de acordeones (con estado persistido)
   main.querySelectorAll('.pc-head').forEach(head => {
     head.onclick = () => {
-      head.closest('.pc').classList.toggle('collapsed');
+      const card = head.closest('.pc');
+      card.classList.toggle('collapsed');
+      const pid = card.dataset.id;
+      if (card.classList.contains('collapsed')) collapsedSet.add(pid);
+      else collapsedSet.delete(pid);
+      saveCollapsed();
     };
   });
   document.getElementById('btn-exp-all').onclick = () => {
-    main.querySelectorAll('.pc').forEach(c => c.classList.remove('collapsed'));
+    main.querySelectorAll('.pc').forEach(c => { c.classList.remove('collapsed'); collapsedSet.delete(c.dataset.id); });
+    saveCollapsed();
   };
   document.getElementById('btn-col-all').onclick = () => {
-    main.querySelectorAll('.pc').forEach(c => c.classList.add('collapsed'));
+    main.querySelectorAll('.pc').forEach(c => { c.classList.add('collapsed'); collapsedSet.add(c.dataset.id); });
+    saveCollapsed();
   };
 
   // Buscador y filtros
@@ -3592,17 +3629,20 @@ function setupDayTableInteractions(d, el) {
 
   const handleDropToCell = (targetSh, targetCj) => {
     if (!draggedPid) return;
+    const pid = draggedPid;
+    const isExt = draggedIsExt;
     const { rows } = plan(d);
-    const r = rows.find(x => x.p.id === draggedPid);
+    const r = rows.find(x => x.p.id === pid);
     if (!r) return;
 
     // Verificar si la caja de destino ya tiene otro cajero asignado
-    const occupant = rows.find(x => x.st === 'W' && x.p.id !== draggedPid && (
+    const occupant = rows.find(x => x.st === 'W' && x.p.id !== pid && (
       (x.sh === targetSh && (+x.caja || 1) === targetCj) ||
       (x.x && x.x.sh === targetSh && (+x.x.caja || 1) === targetCj)
     ));
 
     if (occupant) {
+      const occIsExt = !(occupant.sh === targetSh && (+occupant.caja || 1) === targetCj) && !!(occupant.x && occupant.x.sh === targetSh && (+occupant.x.caja || 1) === targetCj);
       sheet(`
         <h3>Caja ${targetCj} (${SHN[targetSh]}) ya está ocupada</h3>
         <p style="margin:0 0 14px 0; font-size:14px; color:var(--muted);">
@@ -3617,24 +3657,28 @@ function setupDayTableInteractions(d, el) {
 
       document.getElementById('drop-swap').onclick = () => {
         pushUndo();
-        const rOrigCaja = +r.caja || 1;
-        const rOrigSh = r.sh;
-        if (draggedIsExt && r.x) {
-          setOv(d, draggedPid, { ...snap(r), x: { ...r.x, sh: targetSh, caja: targetCj } }, true);
+        const rOrigCaja = (isExt && r.x) ? (+r.x.caja || 1) : (+r.caja || 1);
+        const rOrigSh = (isExt && r.x) ? r.x.sh : r.sh;
+        if (isExt && r.x) {
+          setOv(d, pid, { ...snap(r), x: { ...r.x, sh: targetSh, caja: targetCj } }, true);
         } else {
-          setOv(d, draggedPid, { ...snap(r), sh: targetSh, caja: targetCj }, true);
+          setOv(d, pid, { ...snap(r), sh: targetSh, caja: targetCj }, true);
         }
-        setOv(d, occupant.p.id, { ...snap(occupant), sh: rOrigSh, caja: rOrigCaja }, true);
+        if (occIsExt && occupant.x) {
+          setOv(d, occupant.p.id, { ...snap(occupant), x: { ...occupant.x, sh: rOrigSh, caja: rOrigCaja } }, true);
+        } else {
+          setOv(d, occupant.p.id, { ...snap(occupant), sh: rOrigSh, caja: rOrigCaja }, true);
+        }
         commit(); close();
         toast(`Puestos intercambiados: ${r.p.name} ↔ ${occupant.p.name}`);
       };
 
       document.getElementById('drop-coexist').onclick = () => {
         pushUndo();
-        if (draggedIsExt && r.x) {
-          setOv(d, draggedPid, { ...snap(r), x: { ...r.x, sh: targetSh, caja: targetCj } }, true);
+        if (isExt && r.x) {
+          setOv(d, pid, { ...snap(r), x: { ...r.x, sh: targetSh, caja: targetCj } }, true);
         } else {
-          setOv(d, draggedPid, { ...snap(r), sh: targetSh, caja: targetCj }, true);
+          setOv(d, pid, { ...snap(r), sh: targetSh, caja: targetCj }, true);
         }
         commit(); close();
         toast(`Asignado a Caja ${targetCj} junto a ${occupant.p.name}`);
@@ -3645,14 +3689,14 @@ function setupDayTableInteractions(d, el) {
     }
 
     pushUndo();
-    if (draggedIsExt && r.x) {
+    if (isExt && r.x) {
       const updatedX = { ...r.x, sh: targetSh, caja: targetCj };
-      setOv(d, draggedPid, { ...snap(r), x: updatedX });
+      setOv(d, pid, { ...snap(r), x: updatedX });
     } else {
       if (r.sh === targetSh) {
-        setOv(d, draggedPid, { ...snap(r), caja: targetCj });
+        setOv(d, pid, { ...snap(r), caja: targetCj });
       } else {
-        setOv(d, draggedPid, { ...snap(r), sh: targetSh, caja: targetCj });
+        setOv(d, pid, { ...snap(r), sh: targetSh, caja: targetCj });
       }
     }
     commit();
