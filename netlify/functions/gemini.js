@@ -12,17 +12,16 @@ exports.handler = async (event) => {
     }
     const body = JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.1, thinkingConfig: { thinkingBudget: 0 } }
     });
     const cleanKey = String(apiKey || '').trim();
-    const models = ['gemini-2.5-flash', 'gemini-flash-latest'];
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent';
     const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': cleanKey };
 
-    let lastStatus = 500;
-    let lastText = '';
-    for (const modelo of models) {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`;
-      const res = await fetch(url, { method: 'POST', headers, body });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const res = await fetch(url, { method: 'POST', headers, body, signal: ctrl.signal });
       if (res.ok) {
         const data = await res.json();
         return {
@@ -31,14 +30,15 @@ exports.handler = async (event) => {
           body: JSON.stringify(data)
         };
       }
-      lastStatus = res.status;
-      lastText = await res.text().catch(() => '');
+      const lastText = await res.text().catch(() => '');
+      return {
+        statusCode: res.status,
+        headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+        body: JSON.stringify({ error: `HTTP ${res.status}`, detail: lastText.slice(0, 300) })
+      };
+    } finally {
+      clearTimeout(timer);
     }
-    return {
-      statusCode: lastStatus,
-      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
-      body: JSON.stringify({ error: `HTTP ${lastStatus}`, detail: lastText.slice(0, 300) })
-    };
   } catch (err) {
     return { statusCode: 500, body: JSON.stringify({ error: err.message || 'Server error' }) };
   }
