@@ -12,35 +12,29 @@ exports.handler = async (event) => {
     }
     const body = JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.1, thinkingConfig: { thinkingBudget: 0 } }
+      generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
     });
     const cleanKey = String(apiKey || '').trim();
-    const models = ['gemini-2.5-flash-lite', 'gemini-flash-latest'];
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent';
     const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': cleanKey };
 
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 30000);
-    let lastStatus = 500;
-    let lastText = '';
+    const timer = setTimeout(() => ctrl.abort(), 15000);
     try {
-      for (const modelo of models) {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`;
-        const res = await fetch(url, { method: 'POST', headers, body, signal: ctrl.signal });
-        if (res.ok) {
-          const data = await res.json();
-          return {
-            statusCode: 200,
-            headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
-            body: JSON.stringify(data)
-          };
-        }
-        lastStatus = res.status;
-        lastText = await res.text().catch(() => '');
+      const res = await fetch(url, { method: 'POST', headers, body, signal: ctrl.signal });
+      if (res.ok) {
+        const data = await res.json();
+        return {
+          statusCode: 200,
+          headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+          body: JSON.stringify(data)
+        };
       }
+      const lastText = await res.text().catch(() => '');
       return {
-        statusCode: lastStatus,
+        statusCode: res.status,
         headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
-        body: JSON.stringify({ error: `HTTP ${lastStatus}`, detail: lastText.slice(0, 300) })
+        body: JSON.stringify({ error: `HTTP ${res.status}`, detail: lastText.slice(0, 300) })
       };
     } finally {
       clearTimeout(timer);
