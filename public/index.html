@@ -10,7 +10,8 @@
 .tl-track{flex:1;position:relative;min-height:42px;display:flex;flex-direction:column;gap:4px;justify-content:center;}
 .tl-grid{position:absolute;inset:0;display:flex;justify-content:space-between;pointer-events:none;}
 .tl-grid span{border-left:1px dashed #e2e8f0;height:100%;}
-.tl-lane{position:relative;height:42px;width:100%;}
+.tl-lane{position:relative;height:46px;width:100%;}
+.tl-lane.has-ac{height:58px;}
 .tl-pill{position:absolute;top:2px;bottom:2px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 6px;text-align:center;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.06);line-height:1.15;}
 .tl-pill b{font-size:12.5px;font-weight:700;color:#0f172a;text-transform:uppercase;white-space:nowrap;}
 .tl-pill span{font-size:11px;font-weight:600;color:#334155;white-space:nowrap;}
@@ -433,7 +434,8 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
 .tl-track{flex:1;position:relative;min-height:42px;display:flex;flex-direction:column;gap:4px;justify-content:center;}
 .tl-grid{position:absolute;inset:0;display:flex;justify-content:space-between;pointer-events:none;}
 .tl-grid span{border-left:1px dashed #e2e8f0;height:100%;}
-.tl-lane{position:relative;height:42px;width:100%;}
+.tl-lane{position:relative;height:46px;width:100%;}
+.tl-lane.has-ac{height:58px;}
 .tl-pill{position:absolute;top:2px;bottom:2px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 6px;text-align:center;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.06);line-height:1.15;}
 .tl-pill b{font-size:12.5px;font-weight:700;color:#0f172a;text-transform:uppercase;white-space:nowrap;}
 .tl-pill span{font-size:11px;font-weight:600;color:#334155;white-space:nowrap;}
@@ -448,7 +450,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
 
 <div id="auth-screen" class="auth-screen" hidden>
   <form class="auth-card" id="login-form" autocomplete="on">
-    <h2><span>Turnos La Amistad</span><span class="ver-badge">v65</span></h2>
+    <h2><span>Turnos La Amistad</span><span class="ver-badge">v66</span></h2>
     <p style="margin:0;color:var(--muted);font-size:13.5px;">Ingresá con tu usuario y contraseña para continuar.</p>
     <label>Usuario<input type="text" id="login-user" autocomplete="username" placeholder="Ej: maxi" required></label>
     <label>Contraseña<input type="password" id="login-pass" autocomplete="current-password" placeholder="Contraseña" required></label>
@@ -465,7 +467,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
   <div class="brand">
     <div class="brand-left">
       <h1>Turnos La Amistad</h1>
-      <span class="ver-badge">v65</span>
+      <span class="ver-badge">v66</span>
     </div>
     <div class="brand-right">
       <span class="user-pill" id="user-pill" hidden></span>
@@ -516,7 +518,7 @@ const firebaseConfig = {
   measurementId: "G-N8S5W22WMY"
 };
 
-const APP_VERSION = 'v65';
+const APP_VERSION = 'v66';
 const SESSION_KEY = 'turnos-amistad-session';
 const PENDING_KEY = 'turnos-amistad-pending';
 
@@ -2906,19 +2908,34 @@ function buildDayTimelineHTML(d) {
 
   let minM = 7 * 60, maxM = 22 * 60;
   const segsByBox = {};
+  const acSegs = [];
   for (let cj = 1; cj <= S.cajas; cj++) segsByBox[cj] = [];
   rows.forEach(r => {
     if (r.st !== 'W') return;
-    const addSeg = (cj, ini, fin, isAC) => {
+    const addSeg = (targetArr, ini, fin, isAC) => {
       const a = mins(ini), b = mins(fin);
       if (b <= a) return;
       minM = Math.min(minM, Math.floor(a / 60) * 60);
       maxM = Math.max(maxM, Math.ceil(b / 60) * 60);
-      if (!segsByBox[cj]) segsByBox[cj] = [];
-      segsByBox[cj].push({ p: r.p, ini, fin, a, b, ac: isAC });
+      targetArr.push({ p: r.p, ini, fin, a, b, ac: isAC });
     };
-    if (r.sh && r.ini && r.fin) addSeg(+r.caja || 1, r.ini, r.fin, !!r.ac || acCajas.includes(+r.caja || 1));
-    if (r.x && r.x.ini && r.x.fin) addSeg(+r.x.caja || 1, r.x.ini, r.x.fin, acCajas.includes(+r.x.caja || 1));
+    if (r.sh && r.ini && r.fin) {
+      if (r.ac) addSeg(acSegs, r.ini, r.fin, true);
+      else {
+        const cj = +r.caja || 1;
+        if (!segsByBox[cj]) segsByBox[cj] = [];
+        addSeg(segsByBox[cj], r.ini, r.fin, false);
+      }
+    }
+    if (r.x && r.x.ini && r.x.fin) {
+      const xAC = !!(r.x.pat && acCajas.includes(+r.x.caja || 1));
+      if (xAC) addSeg(acSegs, r.x.ini, r.x.fin, true);
+      else {
+        const cj = +r.x.caja || 1;
+        if (!segsByBox[cj]) segsByBox[cj] = [];
+        addSeg(segsByBox[cj], r.x.ini, r.x.fin, false);
+      }
+    }
   });
 
   const span = Math.max(60, maxM - minM);
@@ -2926,50 +2943,53 @@ function buildDayTimelineHTML(d) {
   for (let m = minM; m <= maxM; m += 60) hours.push(`${pad(Math.floor(m / 60))}:00`);
   const pct = m => ((m - minM) / span * 100).toFixed(2);
 
+  const renderTrack = (segs) => {
+    if (!segs.length) return `<div class="tl-empty">Sin servicio (Cerrada)</div>`;
+    const lanes = [];
+    segs.sort((a, b) => a.a - b.a).forEach(s => {
+      let lane = lanes.find(ln => ln[ln.length - 1].b <= s.a);
+      if (!lane) { lane = []; lanes.push(lane); }
+      lane.push(s);
+    });
+    return lanes.map((ln, li) => {
+      let pills = '';
+      let hasAC = false;
+      for (let i = 0; i < ln.length; i++) {
+        const s = ln[i];
+        if (s.ac) hasAC = true;
+        if (li === 0 && i > 0 && s.a > ln[i - 1].b) {
+          const gL = pct(ln[i - 1].b), gW = ((s.a - ln[i - 1].b) / span * 100).toFixed(2);
+          pills += `<div class="tl-gap" style="left:${gL}%;width:${gW}%;"><span>${hh(ln[i - 1].fin)} - ${hh(s.ini)}</span><span>Cerrada</span></div>`;
+        }
+        const left = pct(s.a), width = ((s.b - s.a) / span * 100).toFixed(2);
+        pills += `<div class="tl-pill" style="left:${left}%;width:${width}%;background:${pColor(s.p.id)};">
+          <b>${esc(s.p.name)}</b>
+          <span>${hh(s.ini)} - ${hh(s.fin)}</span>
+          ${s.ac ? '<span class="tl-ac">AT. CLIENTE</span>' : ''}
+        </div>`;
+      }
+      return `<div class="tl-lane${hasAC ? ' has-ac' : ''}">${pills}</div>`;
+    }).join('');
+  };
+
   let rowsH = '';
   for (let cj = 1; cj <= S.cajas; cj++) {
-    const segs = (segsByBox[cj] || []).sort((a, b) => a.a - b.a);
-    const lbl = acCajas.includes(cj) ? 'AT. CLIENTE' : `CAJA ${cj}`;
-    let trackH = '';
-    if (!segs.length) {
-      trackH = `<div class="tl-empty">Sin servicio (Cerrada)</div>`;
-    } else {
-      const lanes = [];
-      segs.forEach(s => {
-        let lane = lanes.find(ln => ln[ln.length - 1].b <= s.a);
-        if (!lane) { lane = []; lanes.push(lane); }
-        lane.push(s);
-      });
-      trackH = lanes.map((ln, li) => {
-        let pills = '';
-        for (let i = 0; i < ln.length; i++) {
-          const s = ln[i];
-          if (li === 0 && i > 0 && s.a > ln[i - 1].b) {
-            const gL = pct(ln[i - 1].b), gW = ((s.a - ln[i - 1].b) / span * 100).toFixed(2);
-            pills += `<div class="tl-gap" style="left:${gL}%;width:${gW}%;"><span>${hh(ln[i - 1].fin)} - ${hh(s.ini)}</span><span>Cerrada</span></div>`;
-          }
-          const left = pct(s.a), width = ((s.b - s.a) / span * 100).toFixed(2);
-          pills += `<div class="tl-pill" style="left:${left}%;width:${width}%;background:${pColor(s.p.id)};">
-            <b>${esc(s.p.name)}</b>
-            <span>${hh(s.ini)} - ${hh(s.fin)}</span>
-            ${s.ac ? '<span class="tl-ac">AT. CLIENTE</span>' : ''}
-          </div>`;
-        }
-        return `<div class="tl-lane">${pills}</div>`;
-      }).join('');
-    }
     rowsH += `<div class="tl-row">
-      <div class="tl-lbl">${lbl}</div>
-      <div class="tl-track"><div class="tl-grid">${hours.map(() => '<span></span>').join('')}</div>${trackH}</div>
+      <div class="tl-lbl">CAJA ${cj}</div>
+      <div class="tl-track"><div class="tl-grid">${hours.map(() => '<span></span>').join('')}</div>${renderTrack(segsByBox[cj] || [])}</div>
+    </div>`;
+  }
+  if (acSegs.length) {
+    rowsH += `<div class="tl-row">
+      <div class="tl-lbl">AT. CLIENTE</div>
+      <div class="tl-track"><div class="tl-grid">${hours.map(() => '<span></span>').join('')}</div>${renderTrack(acSegs)}</div>
     </div>`;
   }
 
   const fr = rows.filter(r => r.st === 'F').map(r => esc(r.p.name));
   const au = rows.filter(r => r.st === 'A').map(r => esc(r.p.name));
   const vac = rows.filter(r => r.st === 'VAC').map(r => `${esc(r.p.name)} ${esc(r.vacLabel || 'Licencia anual')}`);
-  const acInfo = [];
-  rows.filter(r => r.st === 'W' && (r.ac || acCajas.includes(+r.caja || 1))).forEach(r => acInfo.push(`${esc(r.p.name)} (${hh(r.ini)} - ${hh(r.fin)})`));
-  rows.filter(r => r.st === 'W' && r.x && acCajas.includes(+r.x.caja || 1)).forEach(r => acInfo.push(`${esc(r.p.name)} (${hh(r.x.ini)} - ${hh(r.x.fin)})`));
+  const acInfo = acSegs.map(s => `${esc(s.p.name)} (${hh(s.ini)} - ${hh(s.fin)})`);
 
   let foot = '';
   if (S.notas && S.notas[k]) foot += `<div><b>📝 NOTA</b><br>${esc(S.notas[k])}</div>`;
