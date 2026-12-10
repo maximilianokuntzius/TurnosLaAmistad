@@ -1,4 +1,25 @@
-<!doctype html><html><head><meta charset="utf8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Turnos La Amistad</title><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
+<!doctype html><html><head><meta charset="utf8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Turnos La Amistad</title><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}.tl-card{background:#fff;border-radius:16px;border:1px solid #cbd5e1;box-shadow:0 4px 16px rgba(0,0,0,.06);overflow:hidden;font-family:var(--body);width:100%;color:#0f172a;}
+.tl-head{background:#1e293b;color:#fff;padding:16px 14px;text-align:center;}
+.tl-head h4{margin:0;font-family:var(--display);font-size:20px;font-weight:700;text-transform:uppercase;letter-spacing:1px;}
+.tl-head small{display:block;margin-top:3px;font-size:11.5px;color:#cbd5e1;letter-spacing:1.2px;text-transform:uppercase;}
+.tl-body{padding:14px 16px 10px;}
+.tl-axis{display:flex;margin-left:88px;border-bottom:1px solid #e2e8f0;padding-bottom:6px;margin-bottom:6px;font-size:11px;font-weight:600;color:#64748b;justify-content:space-between;}
+.tl-row{display:flex;align-items:stretch;border-bottom:1px solid #f1f5f9;min-height:54px;padding:6px 0;}
+.tl-row:last-child{border-bottom:none;}
+.tl-lbl{width:88px;flex-shrink:0;display:flex;align-items:center;font-family:var(--display);font-weight:700;font-size:12.5px;color:#1e293b;text-transform:uppercase;padding-right:8px;}
+.tl-track{flex:1;position:relative;min-height:42px;display:flex;flex-direction:column;gap:4px;justify-content:center;}
+.tl-grid{position:absolute;inset:0;display:flex;justify-content:space-between;pointer-events:none;}
+.tl-grid span{border-left:1px dashed #e2e8f0;height:100%;}
+.tl-lane{position:relative;height:42px;width:100%;}
+.tl-pill{position:absolute;top:2px;bottom:2px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 6px;text-align:center;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.06);line-height:1.15;}
+.tl-pill b{font-size:12.5px;font-weight:700;color:#0f172a;text-transform:uppercase;white-space:nowrap;}
+.tl-pill span{font-size:11px;font-weight:600;color:#334155;white-space:nowrap;}
+.tl-pill .tl-ac{font-size:9.5px;font-weight:700;background:#4f46e5;color:#fff;padding:1px 6px;border-radius:999px;margin-top:2px;}
+.tl-empty{background:#e2e8f0;color:#475569;font-style:italic;font-size:12px;font-weight:500;border-radius:10px;height:36px;display:flex;align-items:center;justify-content:center;position:relative;z-index:1;}
+.tl-gap{position:absolute;top:4px;bottom:4px;background:#f1f5f9;border:1px dashed #cbd5e1;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10.5px;color:#64748b;font-style:italic;line-height:1.15;text-align:center;overflow:hidden;}
+.tl-foot{margin:8px 16px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;font-size:12.5px;color:#334155;display:flex;flex-direction:column;gap:6px;}
+.tl-foot b{color:#1e293b;}
+</style>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">
@@ -400,13 +421,34 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
     print-color-adjust: exact;
   }
 }
+.tl-card{background:#fff;border-radius:16px;border:1px solid #cbd5e1;box-shadow:0 4px 16px rgba(0,0,0,.06);overflow:hidden;font-family:var(--body);width:100%;color:#0f172a;}
+.tl-head{background:#1e293b;color:#fff;padding:16px 14px;text-align:center;}
+.tl-head h4{margin:0;font-family:var(--display);font-size:20px;font-weight:700;text-transform:uppercase;letter-spacing:1px;}
+.tl-head small{display:block;margin-top:3px;font-size:11.5px;color:#cbd5e1;letter-spacing:1.2px;text-transform:uppercase;}
+.tl-body{padding:14px 16px 10px;}
+.tl-axis{display:flex;margin-left:88px;border-bottom:1px solid #e2e8f0;padding-bottom:6px;margin-bottom:6px;font-size:11px;font-weight:600;color:#64748b;justify-content:space-between;}
+.tl-row{display:flex;align-items:stretch;border-bottom:1px solid #f1f5f9;min-height:54px;padding:6px 0;}
+.tl-row:last-child{border-bottom:none;}
+.tl-lbl{width:88px;flex-shrink:0;display:flex;align-items:center;font-family:var(--display);font-weight:700;font-size:12.5px;color:#1e293b;text-transform:uppercase;padding-right:8px;}
+.tl-track{flex:1;position:relative;min-height:42px;display:flex;flex-direction:column;gap:4px;justify-content:center;}
+.tl-grid{position:absolute;inset:0;display:flex;justify-content:space-between;pointer-events:none;}
+.tl-grid span{border-left:1px dashed #e2e8f0;height:100%;}
+.tl-lane{position:relative;height:42px;width:100%;}
+.tl-pill{position:absolute;top:2px;bottom:2px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 6px;text-align:center;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.06);line-height:1.15;}
+.tl-pill b{font-size:12.5px;font-weight:700;color:#0f172a;text-transform:uppercase;white-space:nowrap;}
+.tl-pill span{font-size:11px;font-weight:600;color:#334155;white-space:nowrap;}
+.tl-pill .tl-ac{font-size:9.5px;font-weight:700;background:#4f46e5;color:#fff;padding:1px 6px;border-radius:999px;margin-top:2px;}
+.tl-empty{background:#e2e8f0;color:#475569;font-style:italic;font-size:12px;font-weight:500;border-radius:10px;height:36px;display:flex;align-items:center;justify-content:center;position:relative;z-index:1;}
+.tl-gap{position:absolute;top:4px;bottom:4px;background:#f1f5f9;border:1px dashed #cbd5e1;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10.5px;color:#64748b;font-style:italic;line-height:1.15;text-align:center;overflow:hidden;}
+.tl-foot{margin:8px 16px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;font-size:12.5px;color:#334155;display:flex;flex-direction:column;gap:6px;}
+.tl-foot b{color:#1e293b;}
 </style>
 </head>
 <body>
 
 <div id="auth-screen" class="auth-screen" hidden>
   <form class="auth-card" id="login-form" autocomplete="on">
-    <h2><span>Turnos La Amistad</span><span class="ver-badge">v64</span></h2>
+    <h2><span>Turnos La Amistad</span><span class="ver-badge">v65</span></h2>
     <p style="margin:0;color:var(--muted);font-size:13.5px;">Ingresá con tu usuario y contraseña para continuar.</p>
     <label>Usuario<input type="text" id="login-user" autocomplete="username" placeholder="Ej: maxi" required></label>
     <label>Contraseña<input type="password" id="login-pass" autocomplete="current-password" placeholder="Contraseña" required></label>
@@ -423,7 +465,7 @@ input[type="checkbox"]{width:20px;height:20px;margin:0;padding:0;min-width:0}
   <div class="brand">
     <div class="brand-left">
       <h1>Turnos La Amistad</h1>
-      <span class="ver-badge">v64</span>
+      <span class="ver-badge">v65</span>
     </div>
     <div class="brand-right">
       <span class="user-pill" id="user-pill" hidden></span>
@@ -474,7 +516,7 @@ const firebaseConfig = {
   measurementId: "G-N8S5W22WMY"
 };
 
-const APP_VERSION = 'v64';
+const APP_VERSION = 'v65';
 const SESSION_KEY = 'turnos-amistad-session';
 const PENDING_KEY = 'turnos-amistad-pending';
 
@@ -2840,6 +2882,7 @@ function renderDetail(){
             ${canExp?`<button class="btn small" onclick="copyWhatsAppDay('${k}')">📲 WhatsApp</button>`:''}
             ${canExp?`<button class="btn small" onclick="window.print()">🖨️ Imprimir</button>`:''}
             ${canExp?`<button class="btn primary small" onclick="downloadSingleImage('${k}')">Descargar Imagen</button>`:''}
+            ${canExp?`<button class="btn small" onclick="downloadSingleTimeline('${k}')">📊 Descargar Timeline</button>`:''}
           </div>
       </div>
       ${buildDayTableHTML(d, false, !canEdit)}
@@ -2848,6 +2891,105 @@ function renderDetail(){
     el.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>openPerson(d,b.dataset.p));
     setupDayTableInteractions(d, el);
   }
+}
+
+function buildDayTimelineHTML(d) {
+  const { rows } = plan(d);
+  const dw = dow(d), k = key(d);
+  const isFer = !!(S.feriados && S.feriados[k]);
+  const acCajas = S.cajasAC || [];
+  const palette = ['#99e2eb','#c7c9ff','#9bd4fa','#ffb4a2','#ffd19a','#9de8c7','#d8b4fe','#fde68a'];
+  const pColor = pid => {
+    const idx = S.people.findIndex(x => x.id === pid);
+    return palette[(idx >= 0 ? idx : 0) % palette.length];
+  };
+
+  let minM = 7 * 60, maxM = 22 * 60;
+  const segsByBox = {};
+  for (let cj = 1; cj <= S.cajas; cj++) segsByBox[cj] = [];
+  rows.forEach(r => {
+    if (r.st !== 'W') return;
+    const addSeg = (cj, ini, fin, isAC) => {
+      const a = mins(ini), b = mins(fin);
+      if (b <= a) return;
+      minM = Math.min(minM, Math.floor(a / 60) * 60);
+      maxM = Math.max(maxM, Math.ceil(b / 60) * 60);
+      if (!segsByBox[cj]) segsByBox[cj] = [];
+      segsByBox[cj].push({ p: r.p, ini, fin, a, b, ac: isAC });
+    };
+    if (r.sh && r.ini && r.fin) addSeg(+r.caja || 1, r.ini, r.fin, !!r.ac || acCajas.includes(+r.caja || 1));
+    if (r.x && r.x.ini && r.x.fin) addSeg(+r.x.caja || 1, r.x.ini, r.x.fin, acCajas.includes(+r.x.caja || 1));
+  });
+
+  const span = Math.max(60, maxM - minM);
+  const hours = [];
+  for (let m = minM; m <= maxM; m += 60) hours.push(`${pad(Math.floor(m / 60))}:00`);
+  const pct = m => ((m - minM) / span * 100).toFixed(2);
+
+  let rowsH = '';
+  for (let cj = 1; cj <= S.cajas; cj++) {
+    const segs = (segsByBox[cj] || []).sort((a, b) => a.a - b.a);
+    const lbl = acCajas.includes(cj) ? 'AT. CLIENTE' : `CAJA ${cj}`;
+    let trackH = '';
+    if (!segs.length) {
+      trackH = `<div class="tl-empty">Sin servicio (Cerrada)</div>`;
+    } else {
+      const lanes = [];
+      segs.forEach(s => {
+        let lane = lanes.find(ln => ln[ln.length - 1].b <= s.a);
+        if (!lane) { lane = []; lanes.push(lane); }
+        lane.push(s);
+      });
+      trackH = lanes.map((ln, li) => {
+        let pills = '';
+        for (let i = 0; i < ln.length; i++) {
+          const s = ln[i];
+          if (li === 0 && i > 0 && s.a > ln[i - 1].b) {
+            const gL = pct(ln[i - 1].b), gW = ((s.a - ln[i - 1].b) / span * 100).toFixed(2);
+            pills += `<div class="tl-gap" style="left:${gL}%;width:${gW}%;"><span>${hh(ln[i - 1].fin)} - ${hh(s.ini)}</span><span>Cerrada</span></div>`;
+          }
+          const left = pct(s.a), width = ((s.b - s.a) / span * 100).toFixed(2);
+          pills += `<div class="tl-pill" style="left:${left}%;width:${width}%;background:${pColor(s.p.id)};">
+            <b>${esc(s.p.name)}</b>
+            <span>${hh(s.ini)} - ${hh(s.fin)}</span>
+            ${s.ac ? '<span class="tl-ac">AT. CLIENTE</span>' : ''}
+          </div>`;
+        }
+        return `<div class="tl-lane">${pills}</div>`;
+      }).join('');
+    }
+    rowsH += `<div class="tl-row">
+      <div class="tl-lbl">${lbl}</div>
+      <div class="tl-track"><div class="tl-grid">${hours.map(() => '<span></span>').join('')}</div>${trackH}</div>
+    </div>`;
+  }
+
+  const fr = rows.filter(r => r.st === 'F').map(r => esc(r.p.name));
+  const au = rows.filter(r => r.st === 'A').map(r => esc(r.p.name));
+  const vac = rows.filter(r => r.st === 'VAC').map(r => `${esc(r.p.name)} ${esc(r.vacLabel || 'Licencia anual')}`);
+  const acInfo = [];
+  rows.filter(r => r.st === 'W' && (r.ac || acCajas.includes(+r.caja || 1))).forEach(r => acInfo.push(`${esc(r.p.name)} (${hh(r.ini)} - ${hh(r.fin)})`));
+  rows.filter(r => r.st === 'W' && r.x && acCajas.includes(+r.x.caja || 1)).forEach(r => acInfo.push(`${esc(r.p.name)} (${hh(r.x.ini)} - ${hh(r.x.fin)})`));
+
+  let foot = '';
+  if (S.notas && S.notas[k]) foot += `<div><b>📝 NOTA</b><br>${esc(S.notas[k])}</div>`;
+  if (isFer) foot += `<div><b>★ FERIADO:</b> ${esc(S.feriados[k].name)}</div>`;
+  if (fr.length) foot += `<div><b>🏖️ FRANCO:</b> ${fr.join(', ')}</div>`;
+  if (au.length) foot += `<div><b>🚫 AUSENTE:</b> ${au.join(', ')}</div>`;
+  if (vac.length) foot += `<div><b>✈️ VACACIONES:</b> ${vac.join(', ')}</div>`;
+  if (acInfo.length) foot += `<div><b>ℹ️ INFORMACIÓN</b><br>${acInfo.join(' y ')} atienden en Atención al Cliente.</div>`;
+
+  return `<div class="tl-card" id="tl-export-${k}">
+    <div class="tl-head">
+      <h4>${DOWL[dw]} ${d.getDate()} DE ${MESES[d.getMonth()].toUpperCase()}${isFer ? ' • ★ ' + esc(S.feriados[k].name) : ''}</h4>
+      <small>Cronograma de turnos y cajas</small>
+    </div>
+    <div class="tl-body">
+      <div class="tl-axis">${hours.map(h => `<span>${h}</span>`).join('')}</div>
+      ${rowsH}
+    </div>
+    ${foot ? `<div class="tl-foot">${foot}</div>` : ''}
+  </div>`;
 }
 
 function renderImgExport(){
@@ -2863,6 +3005,12 @@ function renderImgExport(){
     <div class="settings" style="display: flex; gap: 15px; align-items: flex-end; padding: 18px; margin-bottom: 24px; flex-wrap:wrap;">
         <label style="flex:1; min-width:140px;"><b>Desde:</b><input type="date" id="img-start" value="${key(firstDay)}" style="margin-top:6px;"></label>
         <label style="flex:1; min-width:140px;"><b>Hasta:</b><input type="date" id="img-end" value="${key(endDay)}" style="margin-top:6px;"></label>
+        <label style="flex:1; min-width:150px;"><b>Formato:</b>
+          <select id="img-fmt" style="margin-top:6px;">
+            <option value="tbl">Tabla clásica</option>
+            <option value="tl">Línea de tiempo (Timeline)</option>
+          </select>
+        </label>
         <button class="btn primary" onclick="downloadRangeImage()" style="margin-bottom: 2px;">Descargar Selección</button>
     </div>
     
@@ -2873,6 +3021,7 @@ function renderImgExport(){
   const updatePreview = () => {
       const startStr = document.getElementById('img-start').value;
       const endStr = document.getElementById('img-end').value;
+      const fmt = document.getElementById('img-fmt').value;
       const preview = document.getElementById('range-preview');
       preview.innerHTML = '';
       
@@ -2894,7 +3043,7 @@ function renderImgExport(){
       let html = '';
       let current = new Date(d);
       while(current <= endD) {
-          html += `<div style="flex: 1 1 400px; min-width: 360px;">${buildDayTableHTML(current, true)}</div>`;
+          html += `<div style="flex: 1 1 ${fmt==='tl'?'560px':'400px'}; min-width: ${fmt==='tl'?'520px':'360px'};">${fmt==='tl'?buildDayTimelineHTML(current):buildDayTableHTML(current, true)}</div>`;
           current.setDate(current.getDate() + 1);
       }
       preview.innerHTML = html;
@@ -2902,6 +3051,7 @@ function renderImgExport(){
   
   document.getElementById('img-start').onchange = updatePreview;
   document.getElementById('img-end').onchange = updatePreview;
+  document.getElementById('img-fmt').onchange = updatePreview;
   updatePreview();
 }
 
@@ -3057,6 +3207,26 @@ function renderBox(){
     document.getElementById('box-start').onchange = updateBox;
     document.getElementById('box-end').onchange = updateBox;
     updateBox();
+}
+
+async function downloadSingleTimeline(k) {
+    const d = fromKey(k);
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:fixed;left:-9999px;top:0;width:720px;background:#fff;padding:16px;';
+    wrap.innerHTML = buildDayTimelineHTML(d);
+    document.body.appendChild(wrap);
+    toast('Generando timeline...');
+    try {
+        const canvas = await html2canvas(wrap.firstElementChild, {scale: 2, backgroundColor: '#ffffff', scrollY: -window.scrollY});
+        const link = document.createElement('a');
+        link.download = `Turno_Timeline_${k}.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+    } catch(e) {
+        toast('Error al generar la imagen');
+    } finally {
+        wrap.remove();
+    }
 }
 
 async function downloadSingleImage(k) {
